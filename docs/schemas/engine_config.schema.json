@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wisprflow.ai/schemas/engine_config.schema.json",
+  "title": "WisprFlowEngineConfig",
+  "description": "Configuration specification for the two-tier Smart Dictation & Cleanup Post-Processing Engine.",
+  "type": "object",
+  "required": ["version", "tier1", "tier2", "active_window"],
+  "properties": {
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "Semantic version of the configuration specification."
+    },
+    "tier1": {
+      "type": "object",
+      "description": "Deterministic Regex and Rule Engine Configuration (<10ms).",
+      "required": ["enabled", "timeout_ms", "modules"],
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "timeout_ms": { "type": "number", "minimum": 1.0, "maximum": 50.0, "default": 10.0 },
+        "modules": {
+          "type": "object",
+          "required": ["spoken_punctuation", "disfluency_removal", "number_formatting", "snippets", "custom_dictionary"],
+          "properties": {
+            "spoken_punctuation": { "type": "boolean", "default": true },
+            "disfluency_removal": { "type": "boolean", "default": true },
+            "number_formatting": { "type": "boolean", "default": true },
+            "date_formatting": { "type": "boolean", "default": true },
+            "currency_formatting": { "type": "boolean", "default": true },
+            "time_formatting": { "type": "boolean", "default": true },
+            "phone_formatting": { "type": "boolean", "default": true },
+            "percent_formatting": { "type": "boolean", "default": true },
+            "snippets": { "type": "boolean", "default": true },
+            "custom_dictionary": { "type": "boolean", "default": true },
+            "sentence_capitalization": { "type": "boolean", "default": true },
+            "whitespace_normalization": { "type": "boolean", "default": true }
+          }
+        }
+      }
+    },
+    "tier2": {
+      "type": "object",
+      "description": "Small LLM Cleanup & Self-Correction Engine Configuration.",
+      "required": ["enabled", "model_family", "model_path_or_repo", "max_tokens", "temperature", "grammar_guided"],
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "model_family": {
+          "type": "string",
+          "enum": ["qwen", "llama3", "mistral", "custom"],
+          "default": "qwen"
+        },
+        "model_path_or_repo": {
+          "type": "string",
+          "description": "Local GGUF/ONNX file path or HuggingFace repo (e.g. Qwen/Qwen2.5-0.5B-Instruct-GGUF)."
+        },
+        "quantization": {
+          "type": "string",
+          "enum": ["Q4_K_M", "Q4_0", "Q8_0", "FP16", "FP32"],
+          "default": "Q4_K_M"
+        },
+        "max_tokens": { "type": "integer", "minimum": 16, "maximum": 2048, "default": 256 },
+        "temperature": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.1 },
+        "top_p": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.9 },
+        "grammar_guided": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enforce GBNF grammar or JSON schema to prevent conversational preambles."
+        },
+        "fallback_to_tier1_on_timeout": { "type": "boolean", "default": true },
+        "timeout_ms": { "type": "number", "minimum": 50.0, "maximum": 2000.0, "default": 400.0 }
+      }
+    },
+    "active_window": {
+      "type": "object",
+      "description": "Active window context detection subsystem.",
+      "required": ["enabled", "poll_method", "profile_mappings"],
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "poll_method": {
+          "type": "string",
+          "enum": ["win_event_hook", "on_demand_api"],
+          "default": "win_event_hook"
+        },
+        "inspect_browser_tabs": { "type": "boolean", "default": true },
+        "profile_mappings": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "enum": ["IDE_CODE", "TEAM_CHAT", "DOCUMENTS_EMAIL", "GENERAL"]
+          }
+        }
+      }
+    }
+  }
+}

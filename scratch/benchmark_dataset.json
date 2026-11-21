@@ -1,0 +1,321 @@
+{
+  "suite_name": "WisprFlow Post-Processing Gold Benchmark Suite",
+  "version": "1.0.0",
+  "test_cases": [
+    {
+      "id": "PUNCT-001",
+      "category": "spoken_punctuation",
+      "raw_input": "hello world period how are you today question mark",
+      "expected_output": "Hello world. How are you today?",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "PUNCT-002",
+      "category": "spoken_punctuation",
+      "raw_input": "please bring the following items colon milk comma eggs comma and bread period",
+      "expected_output": "Please bring the following items: Milk, eggs, and bread.",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "PUNCT-003",
+      "category": "spoken_punctuation",
+      "raw_input": "open quote the only limit to our realization of tomorrow is our doubts of today close quote full stop",
+      "expected_output": "\"The only limit to our realization of tomorrow is our doubts of today.\"",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "PUNCT-004",
+      "category": "spoken_punctuation",
+      "raw_input": "he was late open parenthesis as usual close parenthesis period",
+      "expected_output": "He was late (as usual).",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "PUNCT-005",
+      "category": "spoken_punctuation",
+      "raw_input": "first line new line second line new paragraph third paragraph period",
+      "expected_output": "First line\nSecond line\n\nThird paragraph.",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "PUNCT-006",
+      "category": "spoken_punctuation",
+      "raw_input": "to be or not to be semicolon that is the question exclamation mark",
+      "expected_output": "To be or not to be; that is the question!",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "PUNCT-EDGE-001",
+      "category": "spoken_punctuation",
+      "raw_input": "the employee is currently within their grace period period",
+      "expected_output": "The employee is currently within their grace period.",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "PUNCT-EDGE-002",
+      "category": "spoken_punctuation",
+      "raw_input": "over a long period of time comma results will improve period",
+      "expected_output": "Over a long period of time, results will improve.",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "DISF-001",
+      "category": "disfluency_filtering",
+      "raw_input": "um i was thinking that uh we should maybe ah push the release date",
+      "expected_output": "I was thinking that we should maybe push the release date",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "DISF-002",
+      "category": "disfluency_filtering",
+      "raw_input": "we had like, uh erm fifty customers sign up yesterday period",
+      "expected_output": "We had like fifty customers sign up yesterday.",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "DISF-003",
+      "category": "disfluency_filtering",
+      "raw_input": "the the system is is ready to go period",
+      "expected_output": "The system is ready to go.",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "DISF-004",
+      "category": "disfluency_filtering",
+      "raw_input": "i i definitely agree with that point period",
+      "expected_output": "I definitely agree with that point.",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "NUM-DATE-001",
+      "category": "date_formatting",
+      "raw_input": "the kickoff is on november twenty first period",
+      "expected_output": "The kickoff is on November 21st.",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "NUM-DATE-002",
+      "category": "date_formatting",
+      "raw_input": "our launch date is january first twenty twenty six full stop",
+      "expected_output": "Our launch date is January 1, 2026.",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "NUM-DATE-003",
+      "category": "date_formatting",
+      "raw_input": "scheduled for march third comma twenty twenty five period",
+      "expected_output": "Scheduled for March 3, 2025.",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "NUM-CURR-001",
+      "category": "currency_formatting",
+      "raw_input": "the subscription is twenty dollars per month period",
+      "expected_output": "The subscription is $20 per month.",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "NUM-CURR-002",
+      "category": "currency_formatting",
+      "raw_input": "each unit costs fifty cents comma total five hundred euros period",
+      "expected_output": "Each unit costs $0.50, total €500.",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "NUM-CURR-003",
+      "category": "currency_formatting",
+      "raw_input": "they raised ten million dollars in series a funding exclamation mark",
+      "expected_output": "They raised $10,000,000 in series a funding!",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "NUM-TIME-001",
+      "category": "time_formatting",
+      "raw_input": "let's do the sync at four thirty p m period",
+      "expected_output": "Let's do the sync at 4:30 PM.",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "NUM-TIME-002",
+      "category": "time_formatting",
+      "raw_input": "breakfast is served until ten o'clock full stop",
+      "expected_output": "Breakfast is served until 10:00.",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "NUM-PHONE-001",
+      "category": "phone_formatting",
+      "raw_input": "you can reach support at five five five one two three four period",
+      "expected_output": "You can reach support at 555-1234.",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "NUM-PHONE-002",
+      "category": "phone_formatting",
+      "raw_input": "call our toll-free line at plus one eight hundred five five five zero one nine nine period",
+      "expected_output": "Call our toll-free line at +1 800-555-0199.",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "NUM-PCT-001",
+      "category": "numerical_formatting",
+      "raw_input": "the interest rate increased by five percent period",
+      "expected_output": "The interest rate increased by 5%.",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "NUM-PCT-002",
+      "category": "numerical_formatting",
+      "raw_input": "error margin is zero point five percent period",
+      "expected_output": "Error margin is 0.5%.",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "DICT-001",
+      "category": "personal_dictionary",
+      "raw_input": "deploy the pod using kube ctl and connect to post gres period",
+      "expected_output": "Deploy the pod using kubectl and connect to PostgreSQL.",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "DICT-002",
+      "category": "personal_dictionary",
+      "raw_input": "we migrated our app to next j s and type script full stop",
+      "expected_output": "We migrated our app to Next.js and TypeScript.",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "SNIP-001",
+      "category": "snippets",
+      "raw_input": "here is the meeting link colon insert zoom link",
+      "expected_output": "Here is the meeting link: https://zoom.us/j/9876543210",
+      "target_tier": "tier1_deterministic",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 10.0
+    },
+    {
+      "id": "SELF-CORR-001",
+      "category": "self_correction",
+      "raw_input": "let's meet Monday, actually Tuesday at three pm",
+      "expected_output": "Let's meet Tuesday at 3:00 PM.",
+      "target_tier": "tier2_slm",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 400.0
+    },
+    {
+      "id": "SELF-CORR-002",
+      "category": "self_correction",
+      "raw_input": "send the deck to John, wait no send it to Sarah please",
+      "expected_output": "Send the deck to Sarah please.",
+      "target_tier": "tier2_slm",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 400.0
+    },
+    {
+      "id": "SELF-CORR-003",
+      "category": "self_correction",
+      "raw_input": "I want to delete the file, scratch that, keep it backed up",
+      "expected_output": "Keep the file backed up.",
+      "target_tier": "tier2_slm",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 400.0
+    },
+    {
+      "id": "SELF-CORR-004",
+      "category": "self_correction",
+      "raw_input": "we have three errors, I mean five errors in production",
+      "expected_output": "We have five errors in production.",
+      "target_tier": "tier2_slm",
+      "context_profile": "GENERAL",
+      "max_latency_ms": 400.0
+    },
+    {
+      "id": "APP-IDE-001",
+      "category": "app_context_ide",
+      "raw_input": "function get user profile by id open paren user id close paren",
+      "expected_output": "function getUserProfileById(userId)",
+      "target_tier": "tier2_slm",
+      "context_profile": "IDE_CODE",
+      "max_latency_ms": 400.0
+    },
+    {
+      "id": "APP-IDE-002",
+      "category": "app_context_ide",
+      "raw_input": "terminal command git commit dash m initial release",
+      "expected_output": "git commit -m \"initial release\"",
+      "target_tier": "tier2_slm",
+      "context_profile": "IDE_CODE",
+      "max_latency_ms": 400.0
+    },
+    {
+      "id": "APP-CHAT-001",
+      "category": "app_context_chat",
+      "raw_input": "hey guys pr is ready can someone review please rocket emoji",
+      "expected_output": "Hey guys, PR is ready, can someone review please? 🚀",
+      "target_tier": "tier2_slm",
+      "context_profile": "TEAM_CHAT",
+      "max_latency_ms": 400.0
+    },
+    {
+      "id": "APP-DOCS-001",
+      "category": "app_context_email_docs",
+      "raw_input": "hi team comma please find the action items below colon first review specifications second submit pr third deploy staging period best regards comma ravi",
+      "expected_output": "Hi Team,\n\nPlease find the action items below:\n- Review specifications\n- Submit PR\n- Deploy staging\n\nBest regards,\nRavi",
+      "target_tier": "tier2_slm",
+      "context_profile": "DOCUMENTS_EMAIL",
+      "max_latency_ms": 400.0
+    }
+  ]
+}

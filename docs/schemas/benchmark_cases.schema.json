@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wisprflow.ai/schemas/benchmark_cases.schema.json",
+  "title": "BenchmarkTestSuiteSchema",
+  "description": "Schema for post-processing evaluation cases, expected results, and latency budgets.",
+  "type": "object",
+  "required": ["suite_name", "version", "test_cases"],
+  "properties": {
+    "suite_name": { "type": "string" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "test_cases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "category", "raw_input", "expected_output", "target_tier"],
+        "properties": {
+          "id": { "type": "string" },
+          "category": {
+            "type": "string",
+            "enum": [
+              "spoken_punctuation",
+              "disfluency_filtering",
+              "numerical_formatting",
+              "date_formatting",
+              "currency_formatting",
+              "time_formatting",
+              "phone_formatting",
+              "self_correction",
+              "app_context_ide",
+              "app_context_chat",
+              "app_context_email_docs",
+              "personal_dictionary",
+              "snippets"
+            ]
+          },
+          "raw_input": { "type": "string" },
+          "expected_output": { "type": "string" },
+          "target_tier": {
+            "type": "string",
+            "enum": ["tier1_deterministic", "tier2_slm", "combined"]
+          },
+          "context_profile": {
+            "type": "string",
+            "enum": ["IDE_CODE", "TEAM_CHAT", "DOCUMENTS_EMAIL", "GENERAL"],
+            "default": "GENERAL"
+          },
+          "max_latency_ms": { "type": "number", "default": 10.0 }
+        }
+      }
+    }
+  }
+}

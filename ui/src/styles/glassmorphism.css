@@ -1,0 +1,66 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* Translucent dark glass styling backed by native DWM compositor (Acrylic/Mica on Win11, AccentBlur on Win10) */
+  --hud-bg-glass: rgba(18, 20, 29, 0.88);
+  --hud-border-idle: rgba(255, 255, 255, 0.08);
+  --hud-border-glow-cyan: rgba(56, 189, 248, 0.60);
+  --hud-border-glow-violet: rgba(168, 85, 247, 0.60);
+  --hud-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.65), 0 0 1px 1px rgba(255, 255, 255, 0.1);
+  --hud-record-red: #EF4444;
+  --hud-success-emerald: #10B981;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: transparent !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  user-select: none;
+}
+
+/* 
+ * Native DWM handles desktop blur behind transparent WebView2.
+ * CSS backdrop-filter removed to avoid redundant compositor passes.
+ */
+.hud-glass-panel {
+  background: var(--hud-bg-glass);
+  box-shadow: var(--hud-shadow);
+  border: 1px solid var(--hud-border-idle);
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.hud-glass-panel.listening {
+  border-color: rgba(56, 189, 248, 0.45);
+  box-shadow: 0 0 25px rgba(56, 189, 248, 0.2), var(--hud-shadow);
+}
+
+.hud-glass-panel.processing {
+  border-color: rgba(168, 85, 247, 0.45);
+  box-shadow: 0 0 25px rgba(168, 85, 247, 0.2), var(--hud-shadow);
+}
+
+.hud-glass-panel.success {
+  border-color: rgba(16, 185, 129, 0.45);
+  box-shadow: 0 0 25px rgba(16, 185, 129, 0.2), var(--hud-shadow);
+}
+
+@keyframes pulse-recording {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.15);
+    opacity: 0.75;
+  }
+}
+
+.recording-dot {
+  animation: pulse-recording 1.2s infinite ease-in-out;
+}

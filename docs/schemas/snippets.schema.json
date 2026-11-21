@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wisprflow.ai/schemas/snippets.schema.json",
+  "title": "VoiceSnippetsSchema",
+  "description": "Schema for voice macros, trigger keywords, and dynamic template expansion.",
+  "type": "object",
+  "required": ["version", "snippets"],
+  "properties": {
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "snippets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "triggers", "content"],
+        "properties": {
+          "id": { "type": "string", "description": "Unique identifier for the snippet." },
+          "name": { "type": "string", "description": "Human-readable label for GUI management." },
+          "triggers": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Voice phrases that trigger snippet expansion (e.g. ['/zoom', 'insert zoom link', 'insert my zoom'])."
+          },
+          "content": {
+            "type": "string",
+            "description": "Template content containing text or dynamic variables like {date}, {time}, {clipboard}, {cursor}."
+          },
+          "auto_execute": {
+            "type": "boolean",
+            "default": false,
+            "description": "If true, simulates Enter/Submit immediately after paste."
+          }
+        }
+      }
+    }
+  }
+}

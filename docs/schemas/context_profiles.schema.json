@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wisprflow.ai/schemas/context_profiles.schema.json",
+  "title": "ContextProfilesSchema",
+  "description": "Schema for application context classification rules and SLM generation profiles.",
+  "type": "object",
+  "required": ["version", "profiles"],
+  "properties": {
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "profiles": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["display_name", "target_tone", "system_prompt_directive", "matching_rules"],
+        "properties": {
+          "display_name": { "type": "string" },
+          "target_tone": {
+            "type": "string",
+            "enum": ["technical_code", "conversational_fast", "formal_business", "natural_general"]
+          },
+          "system_prompt_directive": {
+            "type": "string",
+            "description": "Specific LLM instructions injected into the context window for this profile."
+          },
+          "matching_rules": {
+            "type": "object",
+            "properties": {
+              "process_names": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "window_title_regexes": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "window_classes": {
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            }
+          },
+          "post_processing_overrides": {
+            "type": "object",
+            "properties": {
+              "lowercase_first_word": { "type": "boolean", "default": false },
+              "code_case_conversion": {
+                "type": "string",
+                "enum": ["none", "camelCase", "snake_case", "kebab-case"],
+                "default": "none"
+              },
+              "auto_bullet_lists": { "type": "boolean", "default": false }
+            }
+          }
+        }
+      }
+    }
+  }
+}

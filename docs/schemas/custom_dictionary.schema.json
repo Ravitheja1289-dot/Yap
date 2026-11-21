@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wisprflow.ai/schemas/custom_dictionary.schema.json",
+  "title": "CustomDictionarySchema",
+  "description": "Schema for user and organization personal dictionary entries, phonetic aliases, and casing overrides.",
+  "type": "object",
+  "required": ["version", "entries"],
+  "properties": {
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["term"],
+        "properties": {
+          "term": {
+            "type": "string",
+            "description": "The exact target written representation (e.g., 'kubectl', 'PostgreSQL', 'Wispr Flow')."
+          },
+          "aliases": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Phonetic or misrecognized speech variants (e.g., ['kube ctl', 'cube control', 'coob control'])."
+          },
+          "case_sensitive": {
+            "type": "boolean",
+            "default": false
+          },
+          "category": {
+            "type": "string",
+            "enum": ["tech", "name", "medical", "legal", "acronym", "general"],
+            "default": "tech"
+          },
+          "inject_into_whisper_prompt": {
+            "type": "boolean",
+            "default": true,
+            "description": "Whether to inject this term into Whisper's initial_prompt token buffer."
+          }
+        }
+      }
+    }
+  }
+}
