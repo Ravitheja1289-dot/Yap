@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://wisprflow.ai/schemas/snippets.schema.json",
+  "$id": "https://yap.org/schemas/snippets.schema.json",
   "title": "VoiceSnippetsSchema",
   "description": "Schema for voice macros, trigger keywords, and dynamic template expansion.",
   "type": "object",

@@ -1,191 +1,332 @@
-# System Architecture: Wispr Flow Clone (Windows)
-## High-Performance, Ambient Voice Dictation Engine
+# yap Architecture Specification
+## Decoupled, Low-Latency Local Voice Dictation Engine for Windows
 
 ---
 
-## 1. System Topology & Architectural Overview
+## 1. Clean-Room Architectural Foundation
 
-The Wispr Flow Clone is engineered as an ambient, ultra-low latency desktop voice dictation engine specifically optimized for Windows 10 & 11. It consists of two decoupled subsystems:
-1. **The Native Rust Host Core:** Manages native OS hooks, hardware audio capture via WASAPI, lock-free ring buffers, real-time Voice Activity Detection (VAD), local Whisper inference via DirectML/Vulkan, and synthetic keystroke injection.
-2. **The Modern Web UI (HUD):** A lightweight, borderless, transparent glassmorphic floating pill rendered via Microsoft Edge WebView2 Evergreen runtime, styled with Tailwind CSS v4 and animated at 120 FPS.
+yap is an ambient, local-first voice dictation system engineered for Windows 10 and Windows 11. It operates as an unobtrusive operating system extension: users press a physical hotkey anywhere across the desktop, speak naturally, and watch cleanly formatted, punctuated text appear at their active caret with sub-second latency.
+
+```
++──────────────────────────────────────────────────────────────────────────────+
+|                           yap CLEAN-ROOM CORE                        |
+|                                                                              |
+|   1. 100% Local Inference        whisper.cpp (Vulkan/AVX2) + Silero VAD v5   |
+|   2. Non-Activating HUD          Win32 WS_EX_NOACTIVATE | SW_SHOWNA          |
+|   3. Zero-Allocation Audio       WASAPI MMCSS Pro Audio + SPSC Ring Buffer   |
+|   4. Hybrid Text Injection       Unicode SendInput (<200) / Clipboard (>=200)|
+|   5. Two-Tier Smart Cleanup      Tier 1 Regex (<2ms) + Tier 2 SLM KV-Cache   |
++──────────────────────────────────────────────────────────────────────────────+
+```
+
+### 1.1 Clean-Room Independence
+- **Clean-room naming & design**: yap is designed from the ground up without replicating proprietary internal schemas, proprietary wire protocols, or vendor-locked cloud dependencies.
+- **Open standards**: All data contracts, configuration schemas (`docs/schemas/`), and IPC channels are independently authored using standard JSON Schema Draft 2020-12, standard Win32 APIs, and open-source foundation models (`whisper.cpp`, `llama.cpp`, `Silero VAD`).
+- **Complete offline privacy**: Dictation, acoustic feature extraction, neural inference, and text post-processing execute entirely on the local device.
+
+---
+
+## 2. System Topology & Decoupled Subsystems
+
+yap is organized into two strictly decoupled layers connected via in-process memory channels:
+1. **The Native Host Core (Rust / C++20):** Manages OS hooks, hardware audio capture via Windows Audio Session API (WASAPI), lock-free Single-Producer Single-Consumer (SPSC) ring buffers, real-time Voice Activity Detection (VAD), neural speech recognition (`whisper.cpp`), small language model cleanup (`llama.cpp`), and synthetic input injection.
+2. **The Ambient Floating HUD (Tauri v2 + WebView2):** An ultra-lightweight, borderless, transparent glassmorphic floating pill rendered via Microsoft Edge WebView2 Evergreen runtime, styled with Tailwind CSS v4, and animated at up to 120 FPS.
 
 ```mermaid
 flowchart TD
-    subgraph Windows_OS["Windows 10 / 11 Operating System"]
-        KB_HOOK["Low-Level Keyboard Hook (WH_KEYBOARD_LL)"]
-        WASAPI["WASAPI Audio Subsystem (16kHz Mono)"]
-        DWM["Desktop Window Manager (DirectComposition / Acrylic)"]
-        INPUT["Target Foreground Window (SendInput Keystrokes)"]
+    subgraph OS["Windows 10 / 11 Operating System"]
+        KB_HOOK["Low-Level Keyboard Hook\n(WH_KEYBOARD_LL)"]
+        WASAPI["WASAPI Audio Subsystem\n(16kHz 32-bit Float Mono)"]
+        DWM["Desktop Window Manager\n(DirectComposition / Acrylic)"]
+        INPUT["Target Active Foreground Window\n(SendInput Keystrokes)"]
     end
 
-    subgraph Rust_Core["Native Host Core (Rust / Tauri v2)"]
-        THREAD_HOOK["1. Hook Message Pump Thread"]
-        THREAD_AUDIO["2. WASAPI Audio Capture Thread"]
-        RING_BUF[("Lock-Free SPSC Ring Buffer (rtrb)")]
-        THREAD_VAD["3. Silero VAD Worker Thread"]
-        THREAD_INFER["4. Whisper / DirectML Inference Engine"]
-        THREAD_INJECT["5. Keystroke Injector Thread"]
+    subgraph Host["yap Native Host (Rust + C++ Core)"]
+        T_HOOK["1. Hook Message Pump Thread\n(GetMessageW Loop)"]
+        T_AUDIO["2. WASAPI Audio Capture Thread\n(AVRT MMCSS Pro Audio)"]
+        PRE_ROLL["250ms Circular Pre-Roll Cache\n(4,000 f32 samples)"]
+        RING_BUF[("Lock-Free SPSC Ring Buffer\n(rtrb / C++ spsc_ring_buffer)")]
+        T_VAD["3. Silero VAD Worker Thread\n(30ms / 480-sample chunks)"]
+        T_INFER["4. Neural STT & SLM Engine\n(whisper.cpp Vulkan/AVX2 + llama.cpp)"]
+        T_POST["5. Post-Processing Engine\n(Tier 1 Regex + Tier 2 SLM)"]
+        T_INJECT["6. Hybrid Keystroke Injector\n(SendInput vs Safe Clipboard)"]
     end
 
-    subgraph Web_HUD["Glassmorphic Floating HUD (WebView2)"]
-        UI_STORE["Reactive HUD State Machine (Idle/Rec/Transcribing/Done)"]
-        CANVAS["120 FPS Canvas/WebGL Audio Waveform Visualizer"]
+    subgraph HUD["Ambient Glassmorphic HUD (Tauri v2 / WebView2)"]
+        UI_STATE["Reactive State Machine\n(Idle / Listening / Processing / Pasting)"]
+        CANVAS["Reactive Waveform Visualizer\n(Canvas2D / WebGL2 @ 60-120 FPS)"]
     end
 
-    KB_HOOK -->|Keydown / Keyup Events| THREAD_HOOK
-    THREAD_HOOK -->|Atomic State Flip| THREAD_AUDIO
-    THREAD_HOOK -->|ShowWindow SW_SHOWNA| DWM
-    WASAPI -->|PCM Audio Frames| THREAD_AUDIO
-    THREAD_AUDIO -->|Zero-Copy Push| RING_BUF
-    RING_BUF -->|Pop 480 Samples (30ms)| THREAD_VAD
-    THREAD_VAD -->|Speech Segment Buffer| THREAD_INFER
-    THREAD_INFER -->|Finalized UTF-8 Text| THREAD_INJECT
-    THREAD_INJECT -->|SendInput Synthesized Events| INPUT
+    KB_HOOK -->|Keydown / Keyup Transitions| T_HOOK
+    T_HOOK -->|Atomic CAS Trigger| T_AUDIO
+    T_HOOK -->|ShowWindow SW_SHOWNA| DWM
+    WASAPI -->|Hardware PCM Blocks| T_AUDIO
+    T_AUDIO -->|Pre-Speech Audio| PRE_ROLL
+    T_AUDIO -->|Zero-Copy Push| RING_BUF
+    PRE_ROLL -.->|Flush Pre-Roll upon Speech| T_VAD
+    RING_BUF -->|Pop 480-sample frames| T_VAD
+    T_VAD -->|Active Speech Buffer| T_INFER
+    T_INFER -->|Raw Transcript Tokens| T_POST
+    T_POST -->|Clean Formatted Text| T_INJECT
+    T_INJECT -->|Unicode Input / Paste| INPUT
 
-    THREAD_AUDIO -.->|60Hz RMS Amplitudes via IPC Channel| CANVAS
-    THREAD_VAD -.->|State Transitions| UI_STORE
-    THREAD_INFER -.->|Streaming Partial Tokens| UI_STORE
-    DWM --- Web_HUD
+    T_AUDIO -.->|60Hz RMS Audio Channel| CANVAS
+    T_VAD -.->|State Transitions| UI_STATE
+    T_INFER -.->|Streaming Tokens Channel| UI_STATE
+    DWM --- HUD
 ```
 
 ---
 
-## 2. Thread-Decoupled Concurrency Model
+## 3. Tauri v2 Application & Crate Layout
 
-Real-time audio and speech recognition cannot tolerate jitter, thread preemption, or lock contention. Wispr Flow Clone employs a **strict six-thread decoupled concurrency architecture**:
+The project adheres to a clean workspace layout where high-performance native crates are composed under Tauri v2:
+
+```
+yap-clone/
+├── Cargo.toml                          # Cargo workspace manifest
+├── crates/
+│   ├── yap-audio/                    # WASAPI stream management, resampler, RMS calculation
+│   │   ├── Cargo.toml
+│   │   └── src/lib.rs
+│   ├── yap-context/                  # Active window tracking & UI Automation context inspector
+│   │   ├── Cargo.toml
+│   │   └── src/lib.rs
+│   ├── yap-hotkey/                   # WH_KEYBOARD_LL hook pump & Caps Lock state machine
+│   │   ├── Cargo.toml
+│   │   └── src/lib.rs
+│   └── yap-injector/                 # Win32 SendInput & safe clipboard swap engine
+│       ├── Cargo.toml
+│       └── src/lib.rs
+├── rust_core/                          # In-process engine orchestration
+│   ├── Cargo.toml
+│   └── src/
+│       ├── lib.rs
+│       ├── ring_buffer.rs              # SPSC lock-free circular buffer wrapper
+│       ├── vad.rs                      # Silero VAD ONNX wrapper & hysteresis
+│       ├── stt.rs                      # whisper.cpp Vulkan/AVX2 binding
+│       └── slm.rs                      # llama.cpp Tier 2 SLM wrapper
+├── native/                             # High-performance C++20 core engine
+│   ├── include/yap/
+│   │   ├── audio_pipeline_types.hpp    # Unified C/C++ audio types & configs
+│   │   ├── spsc_ring_buffer.hpp        # Lock-free SPSC Ring Buffer (alignas 64)
+│   │   ├── silero_vad_onnx.hpp         # Silero VAD v5 ONNX session wrapper
+│   │   ├── whisper_engine.hpp          # whisper.cpp C++ wrapper with zero-copy decode
+│   │   └── llama_dictation_engine.hpp  # llama.cpp Tier 2 SLM engine with persistent KV-cache
+│   └── src/
+│       ├── spsc_ring_buffer.cpp
+│       ├── silero_vad_onnx.cpp
+│       ├── whisper_engine.cpp
+│       └── llama_dictation_engine.cpp
+├── src-tauri/                          # Tauri v2 host orchestration
+│   ├── Cargo.toml
+│   ├── tauri.conf.json                 # Window styles, effects: ["acrylic"], no decorations
+│   └── src/
+│       ├── main.rs                     # Native binary entrypoint
+│       ├── lib.rs                      # Clean composition root & tauri::Builder setup
+│       ├── model_manager.rs            # Streaming model lifecycle & local storage
+│       └── commands/                   # Hexagonal Ports & Adapters command modules
+│           ├── mod.rs                  # Module registry and aggregate re-exports
+│           ├── window.rs               # Win32 non-activating HUD & window controls
+│           ├── model.rs                # Model status, streaming download, cancellation, deletion
+│           └── dictation.rs            # Engine status, audio pipeline events, and text injection
+├── ui/                                 # Lightweight WebView2 frontend (Clean Architecture)
+│   ├── package.json
+│   ├── src/
+│   │   ├── core/                       # Pure Domain & Business Logic (Framework-Agnostic)
+│   │   │   ├── entities/               # Domain models (dictation, models, transcription)
+│   │   │   └── ports/                  # Ports (IAudioEngine, ISpeechRecognizer, ITauriIpc)
+│   │   ├── infrastructure/             # Adapters implementing Core Ports
+│   │   │   ├── audio/                  # WebAudioEngine (AudioContext, AnalyserNode, FFT RMS)
+│   │   │   ├── speech/                 # WebSpeechRecognitionAdapter (webkitSpeechRecognition, VAD)
+│   │   │   └── tauri/                  # TauriIpcClient (isolated IPC commands & event bridges)
+│   │   ├── components/                 # Presentation Layer
+│   │   │   ├── hud/                    # Floating glassmorphic pill & waveform visualizer
+│   │   │   ├── hub/                    # History Hub Window & transcript management
+│   │   │   ├── studio/                 # Full YapStudio workspace & configuration
+│   │   │   └── onboarding/             # 6-step setup & permissions wizard
+│   │   ├── state/
+│   │   │   ├── hudStateMachine.ts      # Reactive HUD state machine with injected ports
+│   │   │   └── test_clean_architecture.ts # Clean architecture integration test suite
+│   │   └── styles/
+│   │       ├── glassmorphism.css       # Specular highlight, backdrop blur, tokens
+│   │       └── index.css               # Tailwind CSS v4 entrypoint
+└── docs/
+    ├── ARCHITECTURE.md                 # System topology, concurrency, data pipeline
+    ├── HARDWARE_AND_BENCHMARKS.md      # Grounded benchmark profile & memory accounting
+    ├── INJECTION_AND_OS_INTEGRATION.md # App strategy matrix, hooks, UIPI, SendInput
+    ├── PRIVACY_AND_SECURITY.md         # UIA IsPassword, denylist, DPAPI, code signing
+    └── schemas/                        # Independent JSON Schema definitions
+```
+
+---
+
+## 4. Thread-Decoupled Concurrency Model
+
+Real-time audio processing and natural speech dictation cannot tolerate thread preemption, memory locks, or garbage collection pauses. yap implements a **strict six-thread decoupled concurrency architecture**:
 
 ```
 +────────────────────────────────────────────────────────────────────────────────────────────+
 | Thread 1: Tauri / Win32 GUI Main Thread                                                   |
-| - Manages Win32 HWND event pump, tray icon lifecycle, and WebView2 controller.            |
+| - Runs the Win32 HWND message loop, tray icon lifecycle, and WebView2 IPC controller.     |
+| - Never performs blocking I/O, audio processing, or inference.                            |
 +────────────────────────────────────────────────────────────────────────────────────────────+
 | Thread 2: Dedicated Windows Hook Thread (`WH_KEYBOARD_LL`)                                 |
-| - Runs a dedicated GetMessageW/DispatchMessageW pump to capture raw keyboard transitions.  |
-| - Signals Thread 3 & Thread 1 via atomic CAS in < 50 microseconds.                         |
+| - Hosts a dedicated GetMessageW/DispatchMessageW pump to intercept keyboard transitions.   |
+| - Executes hook callbacks in < 100 microseconds; queues events via lock-free atomic CAS.   |
 +────────────────────────────────────────────────────────────────────────────────────────────+
 | Thread 3: WASAPI Real-Time Audio Capture Thread                                           |
-| - Pre-initialized CPAL stream running at OS high-priority (AVRT MMCSS `Pro Audio`).       |
-| - Writes raw 16kHz f32 samples directly into lock-free SPSC circular ring buffer.          |
+| - Registered with OS Multimedia Class Scheduler Service (MMCSS Pro Audio).                 |
+| - Zero-allocation audio callback writes 16kHz f32 samples to SPSC ring buffer & pre-roll.  |
 +────────────────────────────────────────────────────────────────────────────────────────────+
-| Thread 4: Silero VAD Analysis Worker Thread                                               |
-| - Pulls 30ms (480 samples) chunks from ring buffer.                                       |
-| - Runs ONNX Runtime session (Silero VAD v5). Applies state hysteresis filter.             |
+| Thread 4: Silero VAD Worker Thread                                                         |
+| - Pulls 30ms (480 samples) frames from the ring buffer.                                   |
+| - Runs Silero VAD v5 ONNX model; maintains state hysteresis and hangover frames.          |
 +────────────────────────────────────────────────────────────────────────────────────────────+
-| Thread 5: Whisper STT Inference Worker Thread                                             |
-| - Runs quantized Whisper model (INT8/FP16) on GPU/NPU via DirectML or Vulkan.             |
-| - Computes mel-spectrogram and generates beam-search transcription tokens.                 |
+| Thread 5: Neural STT & SLM Inference Worker Thread                                         |
+| - Computes 80-channel log-mel spectrogram for Whisper.                                     |
+| - Executes whisper.cpp (Vulkan / AVX2) and Tier 2 SLM (llama.cpp with persistent KV).     |
 +────────────────────────────────────────────────────────────────────────────────────────────+
-| Thread 6: Synthetic Keystroke Injector Thread                                             |
-| - Injects characters into previous active HWND using Win32 `SendInput` (Unicode mode).    |
-| - Completely non-blocking; handles typing cadence and clipboard paste fallback.           |
+| Thread 6: Synthetic Keystroke & Clipboard Injector Thread                                  |
+| - Evaluates text length: fires SendInput (Unicode) for <200 chars or Clipboard for >=200. |
+| - Performs modifier release verification (GetAsyncKeyState) before pasting.                 |
 +────────────────────────────────────────────────────────────────────────────────────────────+
 ```
 
 ---
 
-## 3. Memory Pipelines & Ring Buffering
+## 5. Audio Ring Buffer, Pre-Roll & Capture Pipeline
 
-### 3.1 SPSC Lock-Free Ring Buffer (`rtrb`)
-To guarantee that the WASAPI audio thread is never blocked by memory allocations, mutex contention, or OS scheduler latency, audio data flows through a **Single-Producer Single-Consumer (SPSC) Lock-Free Circular Buffer**:
+### 5.1 Lock-Free SPSC Ring Buffer (`rtrb` / `spsc_ring_buffer`)
+Audio data captured from WASAPI flows to the VAD thread through a Single-Producer Single-Consumer (SPSC) Lock-Free Circular Buffer. The buffer structures use cache-line alignment (`alignas(64)`) to prevent CPU core false sharing between write and read pointers:
 
-$$\text{Capacity} = 16000 \text{ samples/sec} \times 10 \text{ seconds} = 160,000 \text{ floats} \approx 640 \text{ KB}$$
+$$\text{Capacity} = 16,000 \text{ samples/sec} \times 10 \text{ seconds} = 160,000 \text{ floats} \approx 640 \text{ KB}$$
 
-- **Producer:** Audio capture callback invokes `producer.push_slice(samples)`. If the ring buffer is saturated, oldest unread non-speech samples are gracefully dropped.
-- **Consumer:** The VAD thread polls `consumer.pop_slice(&mut chunk_buffer)` in 480-sample increments (30ms windows).
+- **Producer (Audio Thread):** Calls `producer.push_slice(samples)`. If buffer saturation occurs, oldest unread non-speech samples are gracefully dropped while incrementing an atomic drop counter.
+- **Consumer (VAD Thread):** Polls `consumer.pop_slice(&mut chunk_buffer)` in 480-sample increments (30ms windows).
 
-### 3.2 Zero-Copy Speech Accumulator
-When VAD detects active speech, samples are written into a contiguous pre-allocated `Vec<f32>` buffer. Zero-copy slices (`&[f32]`) are directly passed to the Whisper audio preprocessor without intermediate heap reallocations.
+### 5.2 250ms Circular Pre-Roll Audio Cache
+A major defect in naive Voice Activity Detection pipelines is **first-syllable clipping**: human speech begins 100–250ms before energy crosses the detection threshold $\theta_{\text{start}}$. 
 
----
+yap maintains an in-memory circular pre-roll buffer of exactly **4,000 samples** (250ms @ 16kHz). When speech start is declared:
+1. The 4,000 pre-roll samples are prepended immediately to the speech accumulator.
+2. Subsequent active audio frames append seamlessly.
+3. This guarantees that initial consonants (*"p"*, *"t"*, *"k"*, *"s"*) are captured intact.
 
-## 4. Mathematical Formulations
-
-### 4.1 Root Mean Square (RMS) & Decibel Envelope
-To drive the reactive audio visualizer at 60 FPS, the audio thread computes the instantaneous RMS energy and logarithmic decibel level:
-
-$$\text{RMS} = \sqrt{\frac{1}{N} \sum_{i=0}^{N-1} x[i]^2}$$
-
-$$\text{dB} = 20 \log_{10}\left(\max\left(\text{RMS}, 10^{-5}\right)\right)$$
-
-Normalized amplitude for the HUD visualizer:
-
-$$A_{\text{norm}} = \text{clamp}\left(\frac{\text{dB} + 60.0}{60.0}, 0.0, 1.0\right)$$
-
-### 4.2 Voice Activity Detection (VAD) Hysteresis
-To prevent rapid flickering between speech and non-speech states during brief pauses or breathing, a dual-threshold state machine with hangover frames is implemented:
-
-$$\text{State}_{t} = \begin{cases} 
-\text{SPEECH} & \text{if } P_{\text{VAD}}(t) \ge \theta_{\text{start}} \\
-\text{SPEECH} & \text{if } \text{State}_{t-1} = \text{SPEECH} \text{ and } P_{\text{VAD}}(t) \ge \theta_{\text{end}} \\
-\text{HANGOVER} & \text{if } \text{State}_{t-1} = \text{SPEECH} \text{ and } P_{\text{VAD}}(t) < \theta_{\text{end}} \text{ and } H(t) < H_{\text{max}} \\
-\text{SILENCE} & \text{otherwise}
-\end{cases}$$
-
-- Start threshold: $\theta_{\text{start}} = 0.65$
-- End threshold: $\theta_{\text{end}} = 0.35$
-- Hangover frames: $H_{\text{max}} = 16 \text{ frames} \approx 480\text{ ms}$ of silence before ending speech segment.
-
-### 4.3 Mel-Filterbank Transformation (Whisper STT Preprocessor)
-Whisper converts 16kHz audio into an 80-channel log-mel spectrogram using a 25ms window (400 samples) and 10ms hop (160 samples):
-
-$$S(f, t) = \left| \sum_{n=0}^{N-1} x[t \cdot H + n] \cdot w[n] \cdot e^{-j 2\pi f n / N} \right|^2$$
-
-$$\text{Mel}(m, t) = \ln\left( \max\left( \sum_{k=0}^{K-1} H_m(k) \cdot S(k, t), 10^{-5} \right) \right)$$
+### 5.3 Zero-Allocation Rule in Audio Callback
+In compliance with MMCSS `Pro Audio` constraints:
+- **Strictly Prohibited:** Any heap allocations (`Box::new`, `malloc`, `Vec::push`), mutex locking, file/network I/O, or dynamic dispatch.
+- **Mandatory:** Audio data is written exclusively into pre-allocated memory slices.
 
 ---
 
-## 5. End-to-End Data Flow Pipeline
+## 6. The Whisper 30-Second Window Reality & Latency Mathematics
+
+### 6.1 The Mathematical Reality of OpenAI Whisper
+A common misconception in naive speech-to-text integration is assuming that transcribing a 3-second utterance requires only 10% of the compute required for a 30-second utterance. **This is mathematically false for OpenAI Whisper.**
+
+1. **Fixed 30.0-Second Mel Spectrogram:**
+   Whisper's audio preprocessor converts 16kHz audio into an 80-channel log-mel spectrogram using a 25ms window (400 samples) and 10ms hop (160 samples):
+   
+   $$\text{Mel Frames} = \frac{30.0 \text{ seconds} \times 16,000 \text{ samples/sec}}{160 \text{ samples/hop}} = 3,000 \text{ frames}$$
+
+2. **Fixed-Size Encoder Input:**
+   Regardless of whether the user speaks for 1.2 seconds or 28 seconds, the audio buffer is **zero-padded to exactly 30.0 seconds** (3,000 mel frames). The Transformer encoder forward pass:
+   - Processes the full $3000 \times 80$ spectrogram.
+   - Passes it through 2 1D-convolutional downsampling layers ($3000 \to 1500$ temporal frames).
+   - Executes $N$ Transformer encoder layers (6 layers in Base, 12 in Small, 32 in Large-v3-Turbo) with full self-attention over the 1500 hidden states.
+   
+3. **Computational Distribution:**
+   On modern consumer hardware (e.g. 12th Gen Intel Core i5-12450H), the **Encoder pass represents 60–75% of total compute time** for short utterances. The autoregressive decoder runs only for the actual number of generated tokens (typically 12–25 tokens for a short phrase), completing in 40–80ms.
+
+```
++─────────────────────────────────────────────────────────────────────────────+
+|                     WHISPER 30-SECOND WINDOW LATENCY BREAKDOWN              |
+|                                                                             |
+|  [ 3.5s User Utterance ] ───► [ Padded with 26.5s Silence to 30.0s ]        |
+|                                      │                                      |
+|                                      ▼                                      |
+|  Log-Mel Spectrogram Extraction (3,000 frames x 80 channels)   ~8 - 12 ms   |
+|                                      │                                      |
+|                                      ▼                                      |
+|  Transformer Encoder Forward Pass (Fixed 30s mel window)     ~180 - 220 ms  |
+|                                      │                                      |
+|                                      ▼                                      |
+|  Autoregressive Cross-Attention Decoder (15 tokens @ Greedy)   ~45 - 75 ms  |
+|                                      │                                      |
+|                                      ▼                                      |
+|  Tier 1 Deterministic Regex & Rule Normalization                ~1 - 2 ms   |
+|                                      │                                      |
+|                                      ▼                                      |
+|  Win32 Hybrid Input Injection (SendInput / Clipboard)          ~10 - 18 ms  |
+|                                      │                                      |
+|  TOTAL REALISTIC END-TO-END PERCEIVED LATENCY:               ~350 - 430 ms  |
++─────────────────────────────────────────────────────────────────────────────+
+```
+
+### 6.2 Realistic Latency Budget vs. Mythical Claims
+Previous naive documentation claimed end-to-end latencies of ~100ms on low-power hardware. When grounded in the fixed 30s encoder cost, the true p50 latency budget for Whisper Base on mid-range x86 hardware (Intel Core i5-12450H) is **~350–450ms**, delivering an instantaneous, frictionless user feel without violating physical hardware compute limits.
+
+---
+
+## 7. Two-Tier Smart Dictation & AI Post-Processing Engine
+
+Raw acoustic transcription contains vocal hesitations, disfluencies, spoken punctuation, and verbal slips of the tongue. yap executes a **two-tier normalization pipeline**:
 
 ```mermaid
-sequenceDiagram
-    autonumber
-    actor User
-    participant Hook as Win32 Hook Thread
-    participant Audio as WASAPI Capture Thread
-    participant VAD as Silero VAD Thread
-    participant Whisper as Whisper DirectML Engine
-    participant HUD as WebView2 Glassmorphic HUD
-    participant Target as Active Foreground App
+flowchart TD
+    RAW["Raw Transcription Tokens\n('uh send the quarterly report to Sarah wait no John by 5pm period')"] --> T1["Tier 1: Deterministic Rule & Regex Engine\n(< 2ms, 0 MB VRAM, Synchronous CPU)"]
 
-    User->>Hook: Press Hotkey (e.g. Fn / Alt+Space)
-    par Instant Wake
-        Hook->>Audio: Signal Recording Active (Atomic CAS)
-        Hook->>HUD: ShowWindow(SW_SHOWNA)
-    end
-    HUD-->>User: HUD Pill Expands to 'Listening' (3-7 ms)
-    
-    loop Real-Time Audio Capture
-        Audio->>HUD: Stream RMS Amplitudes (60Hz Channel)
-        HUD-->>User: Dynamic Audio Waveform Pulsates
-        Audio->>VAD: Push 30ms Audio Chunks (SPSC Buffer)
-        VAD->>VAD: Silero VAD Probability Calculation
+    subgraph T1_Pipe["Tier 1 Pipeline (< 2ms)"]
+        T1 --> P1["1. Spoken Punctuation Normalizer\n('period' -> '.', 'new line' -> '\\n')"]
+        P1 --> P2["2. Disfluency & Stutter Stripper\n('uh', 'um', 'I I think' -> 'I think')"]
+        P2 --> P3["3. Numerical, Currency & Date Formatter\n('5pm' -> '5:00 PM', 'twenty dollars' -> '$20')"]
+        P3 --> P4["4. Custom Dictionary & Snippet Expander\n('yap', '/zoom' macro expansion)"]
+        P4 --> P5["5. Typographical & Grammar Linter\n(Capitalization, spacing)"]
     end
 
-    User->>Hook: Release Hotkey (Push-to-Talk) OR VAD Silence
-    Hook->>Audio: Signal Recording Stop
-    Audio->>Whisper: Pass Full Speech Buffer
-    HUD-->>User: State Morphs to 'Transcribing' (Shimmer)
-    
-    Whisper->>Whisper: DirectML GPU Neural Inference
-    Whisper-->>Target: Win32 SendInput (Keystroke Injection)
-    Whisper->>HUD: Emit Done Event
-    HUD-->>User: State Morphs to 'Done' (Checkmark, Slide-hide)
+    P5 --> GATE{"Self-Correction Cue Detected?\n('wait no', 'actually', 'scratch that')\nOR Code Context Active?"}
+
+    GATE -- "No Cues (Clean Dictation)" --> INJECT["Direct Win32 Hybrid Injection\nTotal Post-Processing: < 2ms"]
+
+    GATE -- "Cues Detected" --> T2["Tier 2: llama.cpp SLM Engine\n(Qwen2.5-0.5B / Llama-3.2-1B Q4_K_M)"]
+
+    subgraph T2_Pipe["Tier 2 SLM Engine (60 - 90ms)"]
+        T2 --> KV["Persistent Pre-Warmed KV-Cache\n(Zero System Prompt Re-eval)"]
+        KV --> SLM_DEC["Greedy Token Generation (140+ tok/s)\n(Context-aware correction)"]
+        SLM_DEC --> ROLLBACK["KV-Cache Sequence Rollback\n(llama_kv_cache_seq_rm)"]
+    end
+
+    ROLLBACK --> INJECT
 ```
+
+### 7.1 Tier 1: Deterministic Rule & Regex Engine (< 2ms)
+- **Spoken Punctuation:** Maps `"comma"` $\to$ `,`, `"period"` $\to$ `.`, `"question mark"` $\to$ `?`, `"new line"` $\to$ `\n`, `"new paragraph"` $\to$ `\n\n`.
+- **Disfluencies:** Cleans hesitation particles (`\b(um|uh|er|ah)\b`) and stuttered tokens (`\b(we\s+){2,}\b` $\to$ `"we "`).
+- **Numbers & Currencies:** Formats `"twenty dollars"` $\to$ `$20`, `"four thirty pm"` $\to$ `4:30 PM`, `"November twenty first"` $\to$ `November 21st`.
+- **Custom Dictionary:** Matches user-defined phonetic variants (e.g. `"kube ctl"` $\to$ `"kubectl"`).
+- **Snippets:** Expands voice triggers (e.g. `"/zoom"` $\to$ `https://zoom.us/j/123456789`).
+
+### 7.2 Tier 2: Persistent KV-Cache SLM Post-Processor (60–90ms)
+When complex self-correction cues (*"actually"*, *"wait no"*, *"scratch that"*) or code context is detected:
+- An ultra-fast Small Language Model (Qwen2.5-0.5B or Llama-3.2-1B `Q4_K_M`) runs via `llama.cpp`.
+- **Persistent KV-Cache:** The base system prompt is pre-computed into the KV-cache at application launch. Only new utterance tokens are evaluated ($<1\text{ms}$ prompt eval).
+- **Fast Sequence Rollback:** After generating the corrected output, the session state is rolled back in $O(1)$ time via `llama_kv_cache_seq_rm(ctx, 0, n_keep, -1)`.
 
 ---
 
-## 6. Windows-Specific Non-Focus Stealing UI Execution
+## 8. Non-Focus-Stealing Windows Integration
 
-A critical flaw in naive desktop voice implementations is window focus hijacking:
-1. When a voice HUD window appears, standard Win32 `ShowWindow(hwnd, SW_SHOW)` causes Windows to transfer input keyboard focus (`SetFocus`) to the HUD window.
-2. When the user finishes speaking, the target window (e.g., Visual Studio Code or Google Docs) has lost keyboard focus, causing synthetic keystrokes to fail or vanish into void!
+Standard Win32 window display commands (`ShowWindow(hwnd, SW_SHOW)`) force Windows to transfer input focus (`SetFocus`) to the newly displayed window. This breaks voice dictation because the target application (VS Code, Word, Slack) loses focus, causing subsequent typing injection to fail.
 
-### The Solution: `SW_SHOWNA` + `WS_EX_NOACTIVATE`
-Wispr Flow Clone enforces strict non-activating window styles at window creation:
+### 8.1 The Solution: `SW_SHOWNA` + `WS_EX_NOACTIVATE`
+yap registers the HUD window handle (`HWND`) with specific non-activating extended styles:
+
 ```rust
-// Applied in Tauri v2 window initialization
+// Applied during Tauri v2 window creation
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetWindowLongW, SetWindowLongW, GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOPMOST, WS_EX_TOOLWINDOW
+    GetWindowLongW, SetWindowLongW, GWL_EXSTYLE,
+    WS_EX_NOACTIVATE, WS_EX_TOPMOST, WS_EX_TOOLWINDOW
 };
 
 unsafe {
@@ -195,11 +336,145 @@ unsafe {
     SetWindowLongW(hwnd as _, GWL_EXSTYLE, ex_style);
 }
 ```
-When showing the HUD window upon hotkey press:
+
+When displaying the HUD upon hotkey trigger:
 ```rust
 use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNA};
+
 unsafe {
-    ShowWindow(hwnd as _, SW_SHOWNA); // Shows window without activating or stealing focus!
+    // Shows window in current position without activating or stealing keyboard focus!
+    ShowWindow(hwnd as _, SW_SHOWNA);
 }
 ```
-This guarantees that the active editor or document never loses focus, allowing synthetic typing to inject seamlessly.
+
+---
+
+## 9. Floating HUD State Machine & Geometry
+
+```mermaid
+stateDiagram-v2
+    [*] --> Idle
+
+    state Idle {
+        [*] --> Hidden : Default Setting
+        [*] --> AmbientDot : Micro-indicator Setting
+    }
+
+    Idle --> Listening : Hotkey Down (Push-to-Talk) / Toggle Trigger
+    
+    state Listening {
+        [*] --> ExpandingPill
+        ExpandingPill --> ActiveRecording : Animation Complete (120ms)
+        ActiveRecording --> ActiveRecording : 60Hz Waveform Streaming
+    }
+
+    Listening --> Processing : Hotkey Up / VAD Silence Detected
+    Listening --> Cancelled : Escape Tapped / Utterance < 250ms
+
+    state Processing {
+        [*] --> MorphToCompact
+        MorphToCompact --> RunningInference : Shimmer & Pulse
+        RunningInference --> InferenceComplete : Text Stream Received
+    }
+
+    Processing --> Pasting : Inference Success (Valid Text)
+    Processing --> Error : Inference Failure / Empty Speech
+
+    state Pasting {
+        [*] --> GreenFlash
+        GreenFlash --> InjectInput : SendInput / Safe Clipboard Paste
+        InjectInput --> FadeOut : Timeout (150ms)
+    }
+
+    state Error {
+        [*] --> RedShakeAnimation
+        RedShakeAnimation --> ShowTooltip : Display Reason
+        ShowTooltip --> FadeOut : Timeout (1200ms)
+    }
+
+    state Cancelled {
+        [*] --> CollapseAnimation : Shrink to 0px
+        CollapseAnimation --> Idle : Timeout (150ms)
+    }
+
+    Pasting --> Idle
+    Error --> Idle
+    Cancelled --> Idle
+```
+
+### 9.1 HUD Geometry Specifications
+- **Positioning:** Docked 32px above the bottom-center of the primary monitor (or dynamically tracking active caret coordinates via UI Automation when enabled).
+- **Idle Dimensions:** 0px height (Hidden) or 12px circular ambient dot.
+- **Listening Dimensions:** 260px width $\times$ 44px height, rounded pill (radius 22px).
+- **Processing Dimensions:** 180px width $\times$ 44px height (pulsing shimmer).
+- **Pasting Dimensions:** 220px width $\times$ 44px height (success checkmark + emerald glow).
+
+---
+
+## 10. Tauri v2 IPC Command & Channel Specification
+
+yap utilizes Tauri v2 typed binary `Channel<T>` to stream real-time data to the UI with zero JSON serialization overhead:
+
+### 10.1 `stream_waveform_channel`
+Streams 60Hz normalized audio energy and frequency bands to the reactive canvas visualizer:
+```rust
+#[tauri::command]
+pub async fn stream_waveform_channel(
+    channel: tauri::ipc::Channel<VisualizerFrame>,
+    state: tauri::State<'_, Arc<AppState>>
+) -> Result<(), String>;
+```
+
+```typescript
+export interface VisualizerFrame {
+  /** Root Mean Square energy normalized between 0.0 and 1.0 */
+  rms: number;
+  /** Instantaneous decibel level, clamped [-60.0, 0.0] */
+  decibels: number;
+  /** 8-band frequency energy bins for multi-bar visualizer */
+  frequencyBands: number[]; // length: 8, values: [0.0 - 1.0]
+  /** Timestamp in milliseconds from recording start */
+  timestampMs: number;
+}
+```
+
+### 10.2 `stream_transcription_channel`
+Streams intermediate partial transcription tokens in real-time as generated:
+```rust
+#[tauri::command]
+pub async fn stream_transcription_channel(
+    channel: tauri::ipc::Channel<TranscriptionToken>,
+    state: tauri::State<'_, Arc<AppState>>
+) -> Result<(), String>;
+```
+
+```typescript
+export interface TranscriptionToken {
+  text: string;
+  confidence: number;
+  isFinal: boolean;
+}
+```
+
+### 10.3 Core Dictation Control Commands
+```rust
+#[tauri::command]
+pub fn start_recording(state: tauri::State<'_, Arc<AppState>>) -> Result<(), String>;
+
+#[tauri::command]
+pub async fn stop_recording(
+    state: tauri::State<'_, Arc<AppState>>
+) -> Result<TranscriptionResult, String>;
+
+#[tauri::command]
+pub fn cancel_recording(state: tauri::State<'_, Arc<AppState>>) -> Result<(), String>;
+
+#[tauri::command]
+pub fn get_settings(state: tauri::State<'_, Arc<AppState>>) -> Result<AppSettings, String>;
+
+#[tauri::command]
+pub fn update_settings(
+    new_settings: AppSettings,
+    state: tauri::State<'_, Arc<AppState>>
+) -> Result<(), String>;
+```

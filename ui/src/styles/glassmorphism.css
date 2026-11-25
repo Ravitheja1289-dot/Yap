@@ -1,24 +1,80 @@
+@import url('https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap');
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  /* Translucent dark glass styling backed by native DWM compositor (Acrylic/Mica on Win11, AccentBlur on Win10) */
-  --hud-bg-glass: rgba(18, 20, 29, 0.88);
-  --hud-border-idle: rgba(255, 255, 255, 0.08);
-  --hud-border-glow-cyan: rgba(56, 189, 248, 0.60);
-  --hud-border-glow-violet: rgba(168, 85, 247, 0.60);
-  --hud-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.65), 0 0 1px 1px rgba(255, 255, 255, 0.1);
-  --hud-record-red: #EF4444;
-  --hud-success-emerald: #10B981;
+html, body, #root {
+  background-color: transparent !important;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  min-height: 100vh;
+  font-family: 'Poppins', sans-serif !important;
 }
 
-body {
+:root {
+  /* Default: Light Monochrome Theme Variables */
+  --yap-bg: #f8f9fa;
+  --yap-sidebar: #ffffff;
+  --yap-card: #ffffff;
+  --yap-card-hover: #f4f4f5;
+  --yap-border: #e4e4e7;
+  --yap-text: #09090b;
+  --yap-text-muted: #52525b;
+  --yap-text-dim: #71717a;
+  --yap-badge-bg: #09090b;
+  --yap-badge-text: #ffffff;
+  --yap-input-bg: #f4f4f5;
+  --yap-input-border: #e4e4e7;
+
+  /* Pure Solid Monochrome Palette (No Gradients) */
+  --bg-black: #000000;
+  --bg-deep: #09090b;
+  --bg-card: #121214;
+  --bg-card-elevated: #161618;
+  --border-subtle: #222225;
+  --border-crisp: #27272a;
+  --border-active: #f4f4f5;
+  --text-primary: #f4f4f5;
+  --text-muted: #a1a1aa;
+  --text-subtle: #71717a;
+
+  /* HUD Specific Monochrome Variables */
+  --hud-bg-glass: #09090b;
+  --hud-border-idle: #27272a;
+  --hud-border-active: #f4f4f5;
+  --hud-border-subtle: #222225;
+  --hud-shadow: 0 16px 36px -10px rgba(0, 0, 0, 0.8), 0 0 0 1px #27272a;
+}
+
+:root.dark, body.dark {
+  /* Dark Monochrome Theme Variables */
+  --yap-bg: #09090b;
+  --yap-sidebar: #0e0e10;
+  --yap-card: #121214;
+  --yap-card-hover: #18181b;
+  --yap-border: #222225;
+  --yap-text: #f4f4f5;
+  --yap-text-muted: #a1a1aa;
+  --yap-text-dim: #71717a;
+  --yap-badge-bg: #f4f4f5;
+  --yap-badge-text: #09090b;
+  --yap-input-bg: #18181b;
+  --yap-input-border: #27272a;
+}
+
+*, *::before, *::after {
+  font-family: 'Poppins', sans-serif !important;
+}
+
+html, body {
   margin: 0;
   padding: 0;
   overflow: hidden;
   background-color: transparent !important;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: 'Poppins', sans-serif !important;
+  color: var(--yap-text);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   user-select: none;
@@ -26,28 +82,151 @@ body {
 
 /* 
  * Native DWM handles desktop blur behind transparent WebView2.
- * CSS backdrop-filter removed to avoid redundant compositor passes.
+ * Pure solid monochrome borders and shadows with 0 gradients.
  */
 .hud-glass-panel {
-  background: var(--hud-bg-glass);
-  box-shadow: var(--hud-shadow);
-  border: 1px solid var(--hud-border-idle);
+  background: rgba(18, 20, 24, 0.90) !important;
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: 0 16px 36px -10px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.12) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border-radius: 9999px !important;
   transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .hud-glass-panel.listening {
-  border-color: rgba(56, 189, 248, 0.45);
-  box-shadow: 0 0 25px rgba(56, 189, 248, 0.2), var(--hud-shadow);
+  border-color: #f4f4f5;
+  box-shadow: 0 16px 32px -8px rgba(0, 0, 0, 0.9), 0 0 0 1px #f4f4f5;
 }
 
 .hud-glass-panel.processing {
-  border-color: rgba(168, 85, 247, 0.45);
-  box-shadow: 0 0 25px rgba(168, 85, 247, 0.2), var(--hud-shadow);
+  border-color: #a1a1aa;
+  box-shadow: 0 16px 32px -8px rgba(0, 0, 0, 0.9), 0 0 0 1px #a1a1aa;
 }
 
 .hud-glass-panel.success {
-  border-color: rgba(16, 185, 129, 0.45);
-  box-shadow: 0 0 25px rgba(16, 185, 129, 0.2), var(--hud-shadow);
+  border-color: #f4f4f5;
+  box-shadow: 0 16px 32px -8px rgba(0, 0, 0, 0.9), 0 0 0 1px #f4f4f5;
+}
+
+/*
+ * Yap Ultra-Minimalist HUD & Pill Styles
+ */
+/*
+ * Yap Minimalist Floating Dock & HUD Styles
+ */
+.yap-dock-panel {
+  background: rgba(12, 12, 15, 0.96) !important;
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.15) !important;
+  box-shadow: 0 16px 36px -10px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.06) !important;
+  border-radius: 9999px !important;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, box-shadow, width;
+}
+
+.yap-dock-panel.listening {
+  background: rgba(10, 10, 12, 0.98) !important;
+  border-color: rgba(255, 255, 255, 0.55) !important;
+  box-shadow: 0 16px 36px -8px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(255, 255, 255, 0.25) !important;
+}
+
+.yap-dock-panel.processing {
+  border-color: rgba(168, 85, 247, 0.65) !important;
+  box-shadow: 0 16px 36px -8px rgba(0, 0, 0, 0.9), 0 0 16px rgba(168, 85, 247, 0.25) !important;
+}
+
+.yap-dock-panel.pasting {
+  border-color: rgba(52, 211, 153, 0.65) !important;
+  box-shadow: 0 16px 36px -8px rgba(0, 0, 0, 0.9), 0 0 16px rgba(52, 211, 153, 0.25) !important;
+}
+
+.yap-dock-panel.success {
+  border-color: rgba(52, 211, 153, 0.8) !important;
+  box-shadow: 0 16px 36px -8px rgba(0, 0, 0, 0.9), 0 0 18px rgba(52, 211, 153, 0.35) !important;
+}
+
+.yap-dock-panel.error {
+  border-color: rgba(244, 63, 94, 0.8) !important;
+  box-shadow: 0 16px 36px -8px rgba(0, 0, 0, 0.9), 0 0 18px rgba(244, 63, 94, 0.35) !important;
+}
+
+.yap-pill-container {
+  transition: width 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+              height 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+              padding 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+              background 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+              border-color 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+              box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+              transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: width, height, transform, box-shadow;
+}
+
+/* Idle Sliver Bar (Not Hovered) */
+.yap-sliver-panel {
+  background: rgba(255, 255, 255, 0.20) !important;
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4), 0 0 12px rgba(255, 255, 255, 0.15) !important;
+  border-radius: 9999px !important;
+}
+
+.yap-sliver-panel:hover {
+  background: rgba(255, 255, 255, 0.40) !important;
+  border-color: rgba(255, 255, 255, 0.35) !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5), 0 0 16px rgba(255, 255, 255, 0.25) !important;
+}
+
+/* Expanded Interactive Capsule */
+.yap-capsule-panel {
+  background: rgba(18, 20, 24, 0.92) !important;
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.15) !important;
+  box-shadow: 0 16px 36px -10px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.08) !important;
+  border-radius: 9999px !important;
+}
+
+.yap-capsule-panel.listening {
+  border-color: rgba(244, 244, 245, 0.85) !important;
+  box-shadow: 0 16px 36px -8px rgba(0, 0, 0, 0.9), 0 0 18px rgba(255, 255, 255, 0.25) !important;
+}
+
+.yap-capsule-panel.processing {
+  border-color: rgba(168, 85, 247, 0.65) !important;
+  box-shadow: 0 16px 36px -8px rgba(0, 0, 0, 0.9), 0 0 16px rgba(168, 85, 247, 0.25) !important;
+}
+
+.yap-capsule-panel.pasting {
+  border-color: rgba(52, 211, 153, 0.65) !important;
+  box-shadow: 0 16px 36px -8px rgba(0, 0, 0, 0.9), 0 0 16px rgba(52, 211, 153, 0.25) !important;
+}
+
+.yap-capsule-panel.success {
+  border-color: rgba(52, 211, 153, 0.8) !important;
+  box-shadow: 0 16px 36px -8px rgba(0, 0, 0, 0.9), 0 0 18px rgba(52, 211, 153, 0.35) !important;
+}
+
+.yap-capsule-panel.error {
+  border-color: rgba(244, 63, 94, 0.8) !important;
+  box-shadow: 0 16px 36px -8px rgba(0, 0, 0, 0.9), 0 0 18px rgba(244, 63, 94, 0.35) !important;
+}
+
+@keyframes yap-fade-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-yap-fade-in {
+  animation: yap-fade-in 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 @keyframes pulse-recording {

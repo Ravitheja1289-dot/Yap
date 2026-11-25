@@ -1,0 +1,22 @@
+[package]
+name = "yap-core"
+version = "0.1.0"
+edition = "2021"
+authors = ["Yap Team"]
+description = "Yap Core Pipeline Library: Audio, STT, Normalizer, Context, and Input Injection"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+whisper-rs = "0.13"
+windows = { workspace = true }
+cpal = { workspace = true }
+rtrb = { workspace = true }
+rubato = { workspace = true }
+crossbeam = { workspace = true }
+parking_lot = { workspace = true }
+thiserror = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+regex = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }

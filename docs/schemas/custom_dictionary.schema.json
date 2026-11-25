@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://wisprflow.ai/schemas/custom_dictionary.schema.json",
+  "$id": "https://yap.org/schemas/custom_dictionary.schema.json",
   "title": "CustomDictionarySchema",
   "description": "Schema for user and organization personal dictionary entries, phonetic aliases, and casing overrides.",
   "type": "object",
@@ -15,7 +15,7 @@
         "properties": {
           "term": {
             "type": "string",
-            "description": "The exact target written representation (e.g., 'kubectl', 'PostgreSQL', 'Wispr Flow')."
+            "description": "The exact target written representation (e.g., 'kubectl', 'PostgreSQL', 'yap')."
           },
           "aliases": {
             "type": "array",

@@ -8,8 +8,9 @@ interface DynamicWaveformCanvasProps {
 }
 
 /**
- * 60 FPS Canvas Audio Waveform Visualizer.
- * Renders smooth dynamic bars ONLY while recording (zero CPU/GPU overhead when idle).
+ * 60/120 FPS Canvas Audio Waveform Visualizer.
+ * Renders crisp solid monochrome dynamic audio bars ONLY while recording (zero CPU/GPU overhead when idle).
+ * Uses ref-based target tracking to decouple high-frequency audio frames from React re-renders.
  */
 export const DynamicWaveformCanvas: React.FC<DynamicWaveformCanvasProps> = ({
   isRecording,
@@ -19,7 +20,12 @@ export const DynamicWaveformCanvas: React.FC<DynamicWaveformCanvasProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const animFrameRef = useRef<number>(0);
-  const smoothedBands = useRef<number[]>(new Array(8).fill(0.1));
+  const smoothedBands = useRef<number[]>(new Array(16).fill(0.1));
+  const latestTargetsRef = useRef<number[]>(frequencyBands);
+
+  useEffect(() => {
+    latestTargetsRef.current = frequencyBands;
+  }, [frequencyBands]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -38,37 +44,36 @@ export const DynamicWaveformCanvas: React.FC<DynamicWaveformCanvasProps> = ({
     const render = () => {
       ctx.clearRect(0, 0, width, height);
 
-      // Smooth attack and decay exponential moving average
-      const targets = frequencyBands;
+      // Smooth attack and decay exponential moving average against latest audio frame targets
+      const targets = latestTargetsRef.current;
       for (let i = 0; i < smoothedBands.current.length; i++) {
-        const target = targets[i] || 0.05;
-        const speed = target > smoothedBands.current[i] ? 0.35 : 0.15;
+        const targetIdx = i % (targets.length || 1);
+        const target = targets[targetIdx] ?? 0.08;
+        const speed = target > smoothedBands.current[i] ? 0.4 : 0.2;
         smoothedBands.current[i] += (target - smoothedBands.current[i]) * speed;
       }
 
       phase += 0.08;
 
-      // Draw modern audio bars at 60 FPS
-      const numBars = 12;
-      const barWidth = 3;
-      const gap = (width - numBars * barWidth) / (numBars - 1);
+      // Draw modern audio bars dynamically sized to width
+      const barWidth = width > 240 ? 5 : 3;
+      const desiredGap = width > 240 ? 4 : 2;
+      const numBars = Math.max(8, Math.min(48, Math.floor(width / (barWidth + desiredGap))));
+      const totalBarSpace = numBars * barWidth;
+      const gap = numBars > 1 ? (width - totalBarSpace) / (numBars - 1) : desiredGap;
       const centerY = height / 2;
 
       for (let i = 0; i < numBars; i++) {
         const bandIdx = Math.floor((i / numBars) * smoothedBands.current.length);
-        const energy = smoothedBands.current[bandIdx] || 0.1;
-        const waveOffset = Math.sin(phase + i * 0.45) * 2;
-        const barHeight = Math.max(4, energy * (height - 6) + waveOffset);
+        const energy = smoothedBands.current[bandIdx] ?? 0.12;
+        const waveOffset = Math.sin(phase + i * 0.45) * 1.5;
+        const barHeight = Math.max(4, Math.min(height - 4, (energy * 1.8) * (height - 6) + waveOffset));
 
         const x = i * (barWidth + gap);
         const y = centerY - barHeight / 2;
 
-        // Gradient from cyan to purple
-        const gradient = ctx.createLinearGradient(0, y, 0, y + barHeight);
-        gradient.addColorStop(0, '#38BDF8'); // Cyan
-        gradient.addColorStop(1, '#A855F7'); // Purple
-
-        ctx.fillStyle = gradient;
+        // Pure solid monochrome styling (no gradients)
+        ctx.fillStyle = '#f4f4f5';
         ctx.beginPath();
         ctx.roundRect(x, y, barWidth, barHeight, 2);
         ctx.fill();
@@ -82,7 +87,7 @@ export const DynamicWaveformCanvas: React.FC<DynamicWaveformCanvasProps> = ({
     return () => {
       cancelAnimationFrame(animFrameRef.current);
     };
-  }, [isRecording, frequencyBands, width, height]);
+  }, [isRecording, width, height]);
 
   return (
     <canvas
@@ -93,3 +98,4 @@ export const DynamicWaveformCanvas: React.FC<DynamicWaveformCanvasProps> = ({
     />
   );
 };
+export default DynamicWaveformCanvas;

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://wisprflow.ai/schemas/context_profiles.schema.json",
+  "$id": "https://yap.org/schemas/context_profiles.schema.json",
   "title": "ContextProfilesSchema",
   "description": "Schema for application context classification rules and SLM generation profiles.",
   "type": "object",

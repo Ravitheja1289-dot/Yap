@@ -1,0 +1,31 @@
+{
+  "name": "yap",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Yap - Lightning-fast private voice dictation and intelligence layer for Windows",
+  "scripts": {
+    "dev": "cd ui && npm run dev",
+    "ui:dev": "cd ui && npm run dev",
+    "tauri:dev": "node ui/node_modules/@tauri-apps/cli/tauri.js dev",
+    "desktop:dev": "node ui/node_modules/@tauri-apps/cli/tauri.js dev",
+    "tauri:build": "node ui/node_modules/@tauri-apps/cli/tauri.js build",
+    "desktop:build": "node ui/node_modules/@tauri-apps/cli/tauri.js build",
+    "build": "cd ui && npm run build && cargo check --workspace",
+    "test": "cargo test --workspace && cd ui && npm run build",
+    "cargo:check": "cargo check --workspace",
+    "cargo:test": "cargo test --workspace",
+    "cargo:build": "cargo build --workspace"
+  },
+  "keywords": [
+    "voice-dictation",
+    "tauri",
+    "rust",
+    "react",
+    "speech-to-text",
+    "whisper",
+    "privacy",
+    "windows"
+  ],
+  "author": "Yap Team",
+  "license": "MIT"
+}

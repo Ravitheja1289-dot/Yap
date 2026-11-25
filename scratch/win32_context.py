@@ -1,5 +1,5 @@
 """
-Wispr Flow Clone - Active Window Context Detection Engine (Win32 API)
+Yap Clone - Active Window Context Detection Engine (Win32 API)
 =====================================================================
 Uses native Win32 APIs:
   - GetForegroundWindow()
@@ -213,7 +213,7 @@ if __name__ == "__main__":
 
     # Simulated unit tests for profile resolution
     test_cases = [
-        ("code.exe", "tier1_engine.py - Wispr Flow - Visual Studio Code", ActiveWindowContextDetector.PROFILE_IDE),
+        ("code.exe", "tier1_engine.py - Yap - Visual Studio Code", ActiveWindowContextDetector.PROFILE_IDE),
         ("cursor.exe", "app.tsx - Cursor", ActiveWindowContextDetector.PROFILE_IDE),
         ("slack.exe", "engineering-team - Slack", ActiveWindowContextDetector.PROFILE_CHAT),
         ("discord.exe", "#dev-general - Discord", ActiveWindowContextDetector.PROFILE_CHAT),

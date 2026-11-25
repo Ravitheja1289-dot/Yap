@@ -1,5 +1,5 @@
 # ==============================================================================
-# WISPR FLOW CLONE — COMPREHENSIVE REPOSITORY GITIGNORE SPECIFICATION
+# YAP DESKTOP — COMPREHENSIVE REPOSITORY GITIGNORE SPECIFICATION
 # Architecture: Rust Workspace + C++ Native Engines + Vite/React + Python SLM
 # Standards: Tauri v2, whisper.cpp, Microsoft Win32 Native, and Python UV/PEP
 # ==============================================================================
@@ -7,6 +7,11 @@
 # ------------------------------------------------------------------------------
 # 1. RUST & CARGO ARTIFACTS
 # ------------------------------------------------------------------------------
+# Agent & tooling directories
+.agents/
+.gemini/
+skills-lock.json
+
 # Cargo build outputs (binary executables, .rlib, .rmeta, incremental caches)
 /target/
 **/target/

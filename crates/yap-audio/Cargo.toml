@@ -1,0 +1,16 @@
+[package]
+name = "yap-audio"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+windows.workspace = true
+cpal.workspace = true
+rtrb.workspace = true
+rubato.workspace = true
+crossbeam.workspace = true
+parking_lot.workspace = true
+thiserror.workspace = true
+tracing.workspace = true

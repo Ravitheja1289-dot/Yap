@@ -1,0 +1,29 @@
+[package]
+name = "yap-vertical-slice"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "yap-vertical-slice"
+path = "src/main.rs"
+
+[lib]
+name = "yap_vertical_slice"
+path = "src/lib.rs"
+
+[dependencies]
+yap-audio = { path = "../yap-audio" }
+yap-hotkey = { path = "../yap-hotkey" }
+yap-context = { path = "../yap-context" }
+yap-injector = { path = "../yap-injector" }
+windows.workspace = true
+crossbeam.workspace = true
+parking_lot.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+regex.workspace = true

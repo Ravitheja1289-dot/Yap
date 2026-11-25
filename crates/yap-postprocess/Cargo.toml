@@ -1,0 +1,16 @@
+[package]
+name = "yap-postprocess"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Deterministic Tier 1 & SLM Tier 2 post-processing compilation engine for Yap"
+
+[dependencies]
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

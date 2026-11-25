@@ -1,5 +1,5 @@
 """
-Wispr Flow Clone - Tier 2 Small LLM Prompt Engine & Self-Correction
+Yap Clone - Tier 2 Small LLM Prompt Engine & Self-Correction
 ===================================================================
 Specialized system prompts, few-shot examples, and context profiles for
 Qwen2.5-0.5B-Instruct and Llama-3.2-1B-Instruct.
@@ -25,7 +25,7 @@ if sys.stdout.encoding != 'utf-8':
 from typing import Dict, List, Optional, Any
 
 # Base System Prompt: Ultra-compact, strict constraints for small LLMs (<1B params)
-BASE_SYSTEM_PROMPT = """You are WisprFlow Engine, an ultra-fast local speech-to-text cleanup compiler.
+BASE_SYSTEM_PROMPT = """You are Yap Engine, an ultra-fast local speech-to-text cleanup compiler.
 Your task: Take raw, unpunctuated, or conversational speech transcripts and compile them into clean, perfect written text.
 
 CRITICAL OPERATIONAL RULES:

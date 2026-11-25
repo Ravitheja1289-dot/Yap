@@ -1,5 +1,5 @@
 """
-Wispr Flow Clone - Benchmark Suite Runner
+Yap Clone - Benchmark Suite Runner
 =========================================
 Runs all benchmark test cases through Tier 1 and Tier 2 engines,
 computes p50, p90, p99 latencies, reports accuracy, and saves summary report.

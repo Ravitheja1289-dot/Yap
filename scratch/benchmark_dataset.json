@@ -1,5 +1,5 @@
 {
-  "suite_name": "WisprFlow Post-Processing Gold Benchmark Suite",
+  "suite_name": "Yap Post-Processing Gold Benchmark Suite",
   "version": "1.0.0",
   "test_cases": [
     {

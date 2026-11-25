@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://wisprflow.ai/schemas/engine_config.schema.json",
-  "title": "WisprFlowEngineConfig",
+  "$id": "https://yap.org/schemas/engine_config.schema.json",
+  "title": "yapEngineConfig",
   "description": "Configuration specification for the two-tier Smart Dictation & Cleanup Post-Processing Engine.",
   "type": "object",
   "required": ["version", "tier1", "tier2", "active_window"],

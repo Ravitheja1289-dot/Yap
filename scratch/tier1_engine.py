@@ -1,5 +1,5 @@
 """
-Wispr Flow Clone - Tier 1 Deterministic Post-Processing Engine
+Yap Clone - Tier 1 Deterministic Post-Processing Engine
 =============================================================
 High-performance, deterministic rule and regex engine (<10ms)
 Handles:
@@ -113,8 +113,8 @@ class Tier1PostProcessingEngine:
     def __init__(self, custom_dictionary: Optional[Dict[str, str]] = None, snippets: Optional[Dict[str, str]] = None):
         # 1. Custom Dictionary (lower-case key -> Target Casing)
         self.custom_dictionary = {
-            "whisper flow": "Wispr Flow",
-            "wispr flow": "Wispr Flow",
+            "yap": "Yap",
+            "yap": "Yap",
             "kube ctl": "kubectl",
             "post gres": "PostgreSQL",
             "postgres": "PostgreSQL",

@@ -1,84 +1,211 @@
-# Developer & User Guide
-## Wispr Flow Clone: Setup, Configuration & Troubleshooting Matrix
+# Yap User & Developer Comprehensive Guide
+## Operating Manual, Desktop Workflows, Developer Setup & Troubleshooting Matrix
 
 ---
 
-## 1. System Requirements & Developer Prerequisites
+## 1. User Guide: Getting Started with Yap
 
-### 1.1 Host Environment
-- **Operating System:** Windows 10 (version 1903+, build 18362+) or Windows 11 (22H2 / 23H2 / 24H2 recommended).
-- **Architecture:** x64 or ARM64.
-- **GPU/NPU:** DirectX 12 compatible GPU (AMD Radeon, Intel Iris Xe / Arc, NVIDIA GeForce) or Qualcomm Snapdragon X Elite NPU for DirectML acceleration.
+**Yap** is an ambient, local-first voice dictation assistant engineered for Windows 10 and Windows 11. It allows you to speak naturally anywhere on your desktop and have cleanly formatted, punctuated text instantly appear at your active cursor.
 
-### 1.2 Development Toolchain
-1. **Rust:** Stable toolchain (`1.78.0+`) with `x86_64-pc-windows-msvc` target:
-   ```pwsh
+### 1.1 Quick Start
+1. **Launch Yap:** Open Yap from your Start Menu, Desktop shortcut, or run `yap.exe`.
+2. **System Tray:** Yap docks unobtrusively in your Windows Notification Area (System Tray) with a speech bubble icon.
+3. **Open Studio Dashboard:** Left-click or right-click the system tray icon and select **Open Yap Studio**.
+
+```
++─────────────────────────────────────────────────────────────────────────────+
+|                               YAP DESKTOP ECOSYSTEM                         |
+|                                                                             |
+|  [ Main Studio Dashboard ]            [ Floating HUD Widget ]               |
+|  - Dictation History & Logs           - Ambient non-activating overlay      |
+|  - Mode Selector (Polish/Code/Raw)    - 60Hz live audio waveform            |
+|  - Mic & Model Configurations         - Real-time state indicator           |
++─────────────────────────────────────────────────────────────────────────────+
+```
+
+---
+
+## 2. Universal Dictation: How to Dictate into Any Application
+
+Yap works across **every single Windows application**—including VS Code, Windows Terminal, Slack, Discord, Microsoft Word, Google Docs, Notion, Notepad, and Web Browsers.
+
+### 2.1 The Push-to-Talk Workflow (Caps Lock)
+By default, Yap binds **Caps Lock** as its intelligent Push-to-Talk trigger:
+
+```mermaid
+flowchart TD
+    A["1. Place Cursor in Any App\n(e.g., VS Code, Notepad, Slack)"] --> B["2. Press & HOLD Caps Lock\n(Hold for > 250 milliseconds)"]
+    B --> C["3. Speak Naturally\n('Meeting scheduled for 3pm period')"]
+    C --> D["4. Release Caps Lock\n(Trigger ends dictation session)"]
+    D --> E["5. Instant Formatted Text Appears!\n('Meeting scheduled for 3:00 PM.')"]
+```
+
+1. **Focus Your Target Window:** Click your text cursor into any text input area, code editor, or chat box.
+2. **Press and Hold Caps Lock:** Keep the Caps Lock key held down while speaking. The floating HUD widget expands and displays a live cyan waveform tracking your voice.
+3. **Speak Naturally:** Speak at your normal conversational pace. You can speak punctuation directly (e.g., *"period"*, *"comma"*, *"new line"*).
+4. **Release Caps Lock:** Release the key when finished. The HUD briefly flashes an emerald checkmark and your formatted text is instantly typed into your cursor.
+
+### 2.2 Using Normal Caps Lock Uppercase Mode
+- **Quick Tap (< 250ms):** Tapping Caps Lock quickly toggles uppercase mode as normal. The physical keyboard indicator light synchronizes automatically.
+- **Long Hold (≥ 250ms):** Holding the key activates voice dictation and automatically suppresses the uppercase toggle.
+
+### 2.3 Alternative Triggers
+- **HUD Click:** Click the microphone icon directly on the Floating HUD Widget to start/stop dictation.
+- **Custom Hotkey:** Change the Push-to-Talk trigger to any key (e.g. Left Alt, Right Ctrl, F8) in the Studio Settings.
+
+---
+
+## 3. The Main Studio Dashboard
+
+The Main Studio window (`studio`) provides comprehensive control over Yap:
+
+```
++─────────────────────────────────────────────────────────────────────────────+
+|  YAP STUDIO DASHBOARD                                             [─] [□] [✕] |
+|                                                                             |
+|  ● Engine Status: READY (Whisper-Base.en | Vulkan GPU Accelerated)          |
+|                                                                             |
+|  [ DICTATION MODES ]                                                        |
+|  [★ Auto-Polish]   [ Raw Transcript ]   [ Code / Dev ]   [ Formal Executive ]|
+|                                                                             |
+|  [ AUDIO INPUT DEVICE ]                                                     |
+|  Microphone: [ Realtek High Definition Audio (Default) ▼ ]                  |
+|  Input Level: [████████████░░░░░░░░] -18 dB                                 |
+|                                                                             |
+|  [ RECENT TRANSCRIPTIONS ]                                                  |
+|  • "Please review the pull request on GitHub."   VS Code   2.4ms   Just now |
+|  • "Meeting moved to 4:30 PM tomorrow."          Slack     1.9ms   2m ago   |
+|  • "git commit -m 'feat: update hud styles'"     Terminal  1.4ms   5m ago   |
++─────────────────────────────────────────────────────────────────────────────+
+```
+
+### 3.1 Dictation Modes
+- **Auto-Polish (Recommended):** Strips hesitation words (*"um"*, *"uh"*, *"er"*), eliminates stutters (*"the the"* $\to$ *"the"*), formats numbers and currency (*"twenty five dollars"* $\to$ *"$25"*), and inserts clean punctuation.
+- **Raw:** Injects exact verbatim acoustic output without altering words or stripping disfluencies.
+- **Code / Dev:** Formats speech into programming conventions:
+  - *"camel case user profile"* $\to$ `userProfile`
+  - *"snake case get user by id"* $\to$ `get_user_by_id`
+  - Spoken brackets: *"open brace"*, *"close paren"*, *"arrow"* $\to$ `->`.
+- **Formal Executive:** Elevates conversational phrasing into polished business prose with strict grammatical capitalization.
+
+---
+
+## 4. Spoken Commands & Punctuation Cheat Sheet
+
+Yap's deterministic Tier 1 normalizer automatically converts spoken commands into typography in $< 2\,\text{ms}$:
+
+| Say | Yap Injects | Category |
+| :--- | :---: | :--- |
+| *"period"* or *"full stop"* | `.` | Punctuation |
+| *"comma"* | `,` | Punctuation |
+| *"question mark"* | `?` | Punctuation |
+| *"exclamation mark"* | `!` | Punctuation |
+| *"colon"* | `:` | Punctuation |
+| *"semicolon"* | `;` | Punctuation |
+| *"new line"* or *"enter"* | `\n` (Enter key) | Layout |
+| *"new paragraph"* | `\n\n` (Double Enter) | Layout |
+| *"open quote"* / *"close quote"* | `"` | Quotes |
+| *"open paren"* / *"close paren"* | `(` / `)` | Parentheses |
+| *"dash"* or *"hyphen"* | `-` | Symbols |
+| *"twenty five dollars"* | `$25` | Currency |
+| *"four thirty p m"* | `4:30 PM` | Time |
+| *"November twenty first"* | `November 21st` | Dates |
+
+---
+
+## 5. Developer Guide: Building & Contributing
+
+### 5.1 Prerequisites & Toolchain Setup
+To build and run Yap from source, ensure your Windows workstation has:
+1. **Windows 10 (Build 19041+) or Windows 11 (x64)**.
+2. **Rust 1.80+:**
+   ```powershell
    rustup default stable-x86_64-pc-windows-msvc
    ```
-2. **C++ Build Tools:** Visual Studio 2022 Community or Build Tools with:
-   - "Desktop development with C++"
-   - Windows 10/11 SDK (10.0.22621.0 or newer)
-3. **Node.js & Package Manager:** Node.js 20+ LTS and `pnpm`:
-   ```pwsh
-   corepack enable
-   corepack prepare pnpm@latest --activate
+3. **Node.js 20+ & npm:**
+   ```powershell
+   node -v # Should report v20.x or higher
    ```
-4. **WebView2 Runtime:** Pre-installed on Windows 11. On Windows 10, install Microsoft Edge WebView2 Evergreen Runtime.
+4. **Visual Studio 2022 C++ Build Tools:**
+   Ensure the *Desktop development with C++* workload is installed (includes MSVC C++ compiler and Windows 10/11 SDK).
+5. **WebView2 Runtime:**
+   Pre-installed on Windows 10 and 11. (Verify via `Get-AppxPackage *Edge*`).
 
 ---
 
-## 2. Quickstart Development Workflow
+### 5.2 Standalone Vite Browser Dev Mode
+For rapid frontend iteration without compiling native Rust crates, run the UI in standalone browser mock mode:
 
-```pwsh
-# 1. Clone the repository
-git clone https://github.com/example/wispr-flow-clone.git
-cd "Wispr Flow Clone"
+```powershell
+# Navigate to UI directory
+cd ui
 
-# 2. Install web dependencies
-pnpm install
+# Install dependencies
+npm install
 
-# 3. Download quantized ONNX models (Silero VAD v5 + Whisper Base DirectML)
-pnpm run download-models
+# Start Vite dev server
+npm run dev
+```
 
-# 4. Run in development mode with hot-reloading
-pnpm tauri dev
+Open `http://localhost:5173` in your browser. The UI includes an embedded **Browser Dev Harness**:
+- Click **Run Mock Dictation Cycle** to simulate a full: Listening $\to$ Live Waveform $\to$ Streaming Transcription $\to$ Pasting $\to$ Success cycle.
+- Test dictation mode toggles and launch the **6-Step Onboarding Wizard**.
+
+---
+
+### 5.3 Running the Full Desktop Application in Dev Mode
+To run the full Tauri desktop application connecting the native Rust host to the WebView2 frontend:
+
+```powershell
+# From project root:
+cd ui
+npm run tauri dev
+```
+
+This compiles `src-tauri` with the native Windows keyboard hook, WASAPI audio capture, and window management, launching both the Main Studio and the Floating HUD.
+
+---
+
+### 5.4 Automated Test Suite & Benchmark Runner
+Yap includes comprehensive test suites and automated benchmark runners for verifying pipeline latency and correctness:
+
+```powershell
+# 1. Run All Rust Unit Tests (12 Subsystem Tests in yap-core):
+cargo test --workspace
+
+# 2. Run Rust Compilation and Verification Checks:
+cargo check --workspace
+
+# 3. Build Desktop Application Binary:
+cargo build --manifest-path src-tauri/Cargo.toml
+
+# 4. Run Empirical Normalizer & Benchmark Suite (Python runner):
+python scratch/run_benchmarks.py
 ```
 
 ---
 
-## 3. Input Controls & Hotkey Modes
+### 5.5 Building Production Release Binaries
+To build an optimized, production-ready release binary and Windows installer:
 
-| Action | Default Hotkey | Behavior |
-| :--- | :--- | :--- |
-| **Push-to-Talk** | Hold `Alt + Space` | Ingests audio while key is depressed; transcribes and injects upon key release. |
-| **Toggle Dictation** | Double-tap `Ctrl` or `Win + Space` | First press opens HUD and begins listening; second press stops and injects. |
-| **Cancel Dictation** | `Escape` | Immediately aborts recording, drops buffers, and hides HUD. |
-| **Open Settings** | Right-click tray icon or Click HUD gear | Opens glassmorphic settings panel. |
-
----
-
-## 4. Comprehensive Troubleshooting Matrix
-
-| Problem / Symptom | Root Cause | Resolution / Engineering Fix |
-| :--- | :--- | :--- |
-| **Audio capture fails or is silent** | Windows Microphone Privacy settings blocking desktop app access. | Navigate to **Windows Settings > Privacy & Security > Microphone**. Toggle "Let desktop apps access your microphone" to **ON**. |
-| **Hotkey does not trigger HUD** | Another application registered the hotkey exclusively via `RegisterHotKey`. | Wispr Flow Clone uses `WH_KEYBOARD_LL` (low-level hook), which bypasses `RegisterHotKey` locks. Ensure app is not blocked by antivirus heuristics. |
-| **Keystrokes fail to type into elevated windows (Command Prompt, Task Manager, IDE run as Admin)** | Windows **UIPI (User Interface Privilege Isolation)** blocks standard processes from sending `SendInput` to elevated processes. | Run Wispr Flow Clone as Administrator, or sign the application binary with a trusted code-signing certificate and enable `uiAccess=true` in the application manifest. |
-| **Transparent HUD renders with black rectangle or borders** | Windows DWM (Desktop Window Manager) hardware acceleration disabled, or outdated GPU driver. | Verify that Windows DWM composition is active. Ensure `transparent: true` is set in `tauri.conf.json` and CSS `html, body { background: transparent !important; }`. |
-| **Whisper inference runs slow on CPU instead of GPU** | DirectML device index defaulted to CPU fallback. | In Settings > AI Engine, explicitly select your dedicated GPU (e.g. `Device 0: NVIDIA GeForce RTX` or `Device 1: Intel Arc Graphics`). |
-| **Font appears blurry or has color fringing on translucent glass** | Chromium subpixel antialiasing conflicting with DWM alpha composition. | Enforce grayscale antialiasing in CSS: `-webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;`. |
-
----
-
-## 5. Production Build & Installer Generation
-
-To package the application into a production-ready Windows NSIS or MSI installer:
-
-```pwsh
-# Build optimized release binary
-pnpm tauri build
+```powershell
+cd ui
+npm run tauri build
 ```
 
-Generated installer artifacts:
-- NSIS Installer: `src-tauri/target/release/bundle/nsis/WisprFlowClone_x64-setup.exe`
-- MSI Package: `src-tauri/target/release/bundle/msi/WisprFlowClone_x64.msi`
+The resulting binaries are located in:
+- Executable: `src-tauri/target/release/yap.exe`
+- Installer: `src-tauri/target/release/bundle/msi/` or `nsis/`
+
+---
+
+## 6. Troubleshooting & FAQ Matrix
+
+| Symptom / Issue | Root Cause | Solution |
+| :--- | :--- | :--- |
+| **No text injected into Command Prompt or Admin IDE** | **Windows UIPI (User Interface Privilege Isolation):** A standard user process cannot send synthetic `SendInput` keystrokes to an elevated Administrator window. | Launch Yap as Administrator, or sign the `yap.exe` binary and install into `C:\Program Files\Yap\` with `uiAccess="true"` in the application manifest. |
+| **HUD steals focus when displayed** | Missing Win32 non-activating extended styles (`WS_EX_NOACTIVATE`) or calling `ShowWindow(SW_SHOW)`. | Ensure `apply_noactivate_styles` is called on the HUD HWND and use `ShowWindow(hwnd, SW_SHOWNA)`. |
+| **Caps Lock stays permanently stuck in uppercase** | The physical key release event was interrupted or swallowed unexpectedly. | Press Caps Lock once quickly (< 250ms) to toggle the state back, or press `Escape` to cancel an active session. |
+| **Microphone error: "No operational audio endpoint"** | Microphone access is disabled in Windows Privacy Settings, or no microphone is plugged in. | Open Windows Settings $\to$ *Privacy & Security* $\to$ *Microphone* $\to$ ensure *"Let desktop apps access your microphone"* is enabled. |
+| **Windows SmartScreen / Antivirus warning** | Unsigned developer executable triggering standard heuristic warning. | Click *"More info"* $\to$ *"Run anyway"*, or self-sign the binary with a local development certificate using `New-SelfSignedCertificate` and `Set-AuthenticodeSignature`. |
+| **Waveform visualizer does not animate** | Audio capture stream was not initialized or system loopback was selected instead of input microphone. | Open Yap Studio $\to$ verify that your physical microphone is selected as the default input device in Audio Settings. |

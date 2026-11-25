@@ -1,0 +1,12 @@
+[package]
+name = "yap-injector"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+windows.workspace = true
+yap-context = { path = "../yap-context" }
+thiserror.workspace = true
+tracing.workspace = true

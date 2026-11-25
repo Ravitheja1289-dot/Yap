@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://wisprflow.ai/schemas/benchmark_cases.schema.json",
+  "$id": "https://yap.org/schemas/benchmark_cases.schema.json",
   "title": "BenchmarkTestSuiteSchema",
   "description": "Schema for post-processing evaluation cases, expected results, and latency budgets.",
   "type": "object",
