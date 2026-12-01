@@ -253,10 +253,13 @@ impl SpeechToTextEngine {
 
         let raw_transcription = segments.join(" ");
 
-        // 7. Post-apply mode adjustments and custom dictionary
+        // 7. Post-apply mode adjustments and custom dictionary (word-boundary safe)
         let mut final_text = self.apply_mode_formatting(&raw_transcription, self.mode);
         for (pattern, replacement) in &self.custom_dictionary {
-            final_text = final_text.replace(pattern, replacement);
+            let escaped = regex::escape(pattern);
+            if let Ok(re) = regex::Regex::new(&format!(r"(?i)\b{escaped}\b")) {
+                final_text = re.replace_all(&final_text, replacement.as_str()).into_owned();
+            }
         }
 
         let elapsed = start.elapsed().as_secs_f64() * 1000.0;
@@ -285,10 +288,12 @@ impl SpeechToTextEngine {
                 s
             }
             DictationMode::Code => {
-                let mut s = text.to_string();
-                s = s.replace("function", "fn");
-                s = s.replace("semi colon", ";");
-                s
+                static RE_FN: std::sync::LazyLock<regex::Regex> =
+                    std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)\bfunction\b").unwrap());
+                static RE_SEMI: std::sync::LazyLock<regex::Regex> =
+                    std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)\bsemi\s+colon\b").unwrap());
+                let s = RE_FN.replace_all(text, "fn");
+                RE_SEMI.replace_all(&s, ";").into_owned()
             }
             DictationMode::AutoPolish => text.to_string(),
         }

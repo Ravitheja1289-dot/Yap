@@ -174,6 +174,24 @@ pub fn position_hud(window: tauri::WebviewWindow) -> Result<(), String> {
     }
 }
 
+/// Reveals the HUD window without stealing focus and without resetting its position.
+pub fn show_hud_in_place(window: tauri::WebviewWindow) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let tauri_hwnd = window.hwnd().map_err(|e| e.to_string())?;
+        let hwnd = HWND(tauri_hwnd.0 as *mut _);
+        apply_noactivate_styles(hwnd);
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_SHOWNA);
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        window.show().map_err(|e| e.to_string())
+    }
+}
+
 /// Tauri Command: Displays the HUD window using Win32 `ShowWindow(hwnd, SW_SHOWNA)`,
 /// guaranteeing that the HUD never steals keyboard focus from the active foreground application.
 ///

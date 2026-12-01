@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Windows App Registration, Single-Instance & Auto-Updater**:
+  - Added `tauri-plugin-single-instance` in `src-tauri/src/lib.rs` so launching a second instance focuses the existing Studio window instead of spawning duplicate processes.
+  - Added `tauri-plugin-autostart` in `src-tauri/src/lib.rs` and `src-tauri/src/commands/storage.rs` to sync the `launch_on_startup` setting with Windows Startup registration.
+  - Added first-run detection in `src-tauri/src/lib.rs` (`!settings.json.exists()`) to open Yap Studio automatically on initial launch.
+  - Added `tauri-plugin-updater` (`src-tauri/src/commands/updater.rs`) configured against GitHub Releases (`latest.json`), emitting `yap://update_available` to display an interactive **"Install & Restart"** banner in `YapStudio.tsx`.
+- **Automated GitHub Releases CI & Bootstrapper Improvements**:
+  - Added `.github/workflows/release.yml` using `tauri-apps/tauri-action@v0` to build, sign, and publish Windows NSIS/MSI installers and `latest.json` on `v*` tags.
+  - Enhanced `run.ps1` and `run.bat` with pre-flight checks for `%USERPROFILE%\.cargo\bin`, Node.js, Rust/Cargo, and Visual Studio C++ Build Tools (`vswhere.exe` / `link.exe`), with optional `winget` installation prompts and full installer bundling in build mode.
 - **100% Local Storage & Persistence Layer (`%LOCALAPPDATA%\Yap`)**:
   - Implemented `StorageManager` (`src-tauri/src/storage_manager.rs`) providing thread-safe, lock-free concurrent reads and atomic file writes for all application state:
     - `history.json`: Complete transcription history with raw transcripts, polished text, timestamps, word count, duration, target app, and star/favorite flags.

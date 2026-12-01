@@ -160,9 +160,26 @@ pub fn get_settings(
 /// * `Ok(())` on successful persistence.
 #[tauri::command]
 pub fn save_settings(
+    app: tauri::AppHandle,
     storage: tauri::State<StorageManager>,
+    coordinator: tauri::State<crate::DictationCoordinator>,
     settings: Settings,
 ) -> Result<(), String> {
+    use tauri_plugin_autostart::ManagerExt;
+
+    let mode = yap_core::DictationMode::from_str(&settings.active_mode);
+    coordinator.set_mode(mode);
+
+    let autolaunch = app.autolaunch();
+    let autostart_res = if settings.launch_on_startup {
+        autolaunch.enable()
+    } else {
+        autolaunch.disable()
+    };
+    if let Err(e) = autostart_res {
+        eprintln!("[Autostart] Failed to update startup registration: {e}");
+    }
+
     storage.save_settings(settings);
     Ok(())
 }

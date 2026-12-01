@@ -7,6 +7,7 @@
 use crate::dictation_coordinator::DictationCoordinator;
 use crate::model_manager::ModelManager;
 use crate::storage_manager::StorageManager;
+use tauri::Manager;
 use yap_core::DictationMode;
 
 /// Builds the engine status JSON payload from live coordinator and model state.
@@ -39,6 +40,7 @@ pub fn build_engine_status_payload(
 /// * `Ok(serde_json::Value)` containing configuration and telemetry payload.
 #[tauri::command]
 pub fn get_engine_status(
+    app: tauri::AppHandle,
     coordinator: tauri::State<DictationCoordinator>,
     model_manager: tauri::State<ModelManager>,
 ) -> Result<serde_json::Value, String> {
@@ -53,11 +55,20 @@ pub fn get_engine_status(
         })
         .unwrap_or_else(|| "No Whisper model loaded".to_string());
 
-    Ok(build_engine_status_payload(
+    let mut payload = build_engine_status_payload(
         model_connected,
         &active_model_name,
         &active_id,
-    ))
+    );
+    let widget_visible = app
+        .get_webview_window("widget")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert("widget_visible".to_string(), serde_json::json!(widget_visible));
+    }
+
+    Ok(payload)
 }
 
 /// Tauri Command: Synchronizes the active dictation formatting mode from the UI

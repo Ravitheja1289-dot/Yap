@@ -8,8 +8,15 @@ import { StudioSubViews } from './StudioSubViews';
 import { SettingsModal } from './SettingsModal';
 import { YapHubWindow } from '../hub/YapHubWindow';
 import { StudioErrorBoundary } from '../common/StudioErrorBoundary';
-import { HudContext, HudStateMachine } from '../../state/hudStateMachine';
-import { Layers, Command } from 'lucide-react';
+import { HudContext, HudStateMachine, isTauriEnvironment } from '../../state/hudStateMachine';
+import { Layers, Command, ArrowDownToLine, X } from 'lucide-react';
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+
+interface UpdateInfo {
+  version: string;
+  body?: string;
+}
 
 interface YapStudioProps {
   context: HudContext;
@@ -45,6 +52,9 @@ export const YapStudio: React.FC<YapStudioProps> = ({
   const [activeTab, setActiveTab] = useState<StudioTab>('dictation');
   const [showSettings, setShowSettings] = useState<boolean>(false);
   const [showHub, setShowHub] = useState<boolean>(false);
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
+  const [isInstallingUpdate, setIsInstallingUpdate] = useState<boolean>(false);
+  const [updateError, setUpdateError] = useState<string | null>(null);
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('yap-theme') as 'dark' | 'light' | null;
@@ -68,6 +78,46 @@ export const YapStudio: React.FC<YapStudioProps> = ({
       setTheme(propTheme);
     }
   }, [propTheme]);
+
+  // Listen for background update notifications & check once on Studio mount
+  useEffect(() => {
+    if (!isTauriEnvironment()) return;
+
+    let unlisten: (() => void) | undefined;
+    listen<UpdateInfo>('yap://update_available', (event) => {
+      if (event.payload?.version) {
+        setAvailableUpdate(event.payload);
+      }
+    }).then((fn) => {
+      unlisten = fn;
+    });
+
+    invoke<UpdateInfo | null>('check_for_update')
+      .then((info) => {
+        if (info?.version) {
+          setAvailableUpdate(info);
+        }
+      })
+      .catch(() => {
+        // Ignore update check failures in offline/dev environments
+      });
+
+    return () => {
+      unlisten?.();
+    };
+  }, []);
+
+  const handleInstallUpdate = async () => {
+    if (isInstallingUpdate) return;
+    setIsInstallingUpdate(true);
+    setUpdateError(null);
+    try {
+      await invoke('install_update');
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : String(err));
+      setIsInstallingUpdate(false);
+    }
+  };
 
   const handleToggleTheme = (newTheme: 'dark' | 'light') => {
     setTheme(newTheme);
@@ -105,6 +155,45 @@ export const YapStudio: React.FC<YapStudioProps> = ({
 
         {/* Scrollable Main Studio Body */}
         <main className="flex-1 overflow-y-auto px-6 py-6 sm:px-8 sm:py-7 space-y-6">
+          {/* App Update Banner */}
+          {availableUpdate && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-yap-card border border-yap-border shadow-sm">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-yap-badge-bg text-yap-badge-text flex items-center justify-center flex-shrink-0">
+                  <ArrowDownToLine className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-yap-text">
+                    Update available: v{availableUpdate.version}
+                  </p>
+                  <p className="text-[11px] text-yap-text-muted truncate">
+                    {updateError
+                      ? `Update failed: ${updateError}`
+                      : availableUpdate.body || 'A newer version of Yap is ready to install.'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 flex-shrink-0">
+                <button
+                  onClick={handleInstallUpdate}
+                  disabled={isInstallingUpdate}
+                  className="px-3 py-1.5 rounded-xl bg-yap-badge-bg text-yap-badge-text text-xs font-medium hover:opacity-90 disabled:opacity-50 transition-opacity"
+                >
+                  {isInstallingUpdate ? 'Installing...' : 'Install & Restart'}
+                </button>
+                {!isInstallingUpdate && (
+                  <button
+                    onClick={() => setAvailableUpdate(null)}
+                    className="p-1.5 rounded-lg text-yap-text-dim hover:text-yap-text hover:bg-yap-card-hover transition-colors"
+                    title="Dismiss update notice"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Top Greeting & HUD Summon Bar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2">
             {/* Greeting Header */}

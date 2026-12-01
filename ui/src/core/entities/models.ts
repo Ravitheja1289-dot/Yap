@@ -65,7 +65,7 @@ export const DEFAULT_MODELS: ModelInfo[] = [
     name: 'Whisper Base (English) • Recommended',
     filename: 'ggml-base.en.bin',
     size_mb: 148,
-    installed: true,
+    installed: false,
   },
   {
     id: 'tiny.en',

@@ -28,10 +28,13 @@ if exist "target\release\yap-app.exe" (
 )
 
 :menu_mode
+if exist "%USERPROFILE%\.cargo\bin" set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
+
 where node >nul 2>nul
 if %errorlevel% neq 0 (
     echo [ERROR] Standalone Yap.exe was not found, and Node.js is not in PATH.
-    echo Please build Yap.exe or install Node.js 18+ from https://nodejs.org
+    echo Install Node.js 18+ from https://nodejs.org or run:
+    echo   winget install OpenJS.NodeJS.LTS
     pause
     exit /b 1
 )
@@ -39,9 +42,23 @@ if %errorlevel% neq 0 (
 where cargo >nul 2>nul
 if %errorlevel% neq 0 (
     echo [ERROR] Rust / Cargo is not found in PATH.
-    echo Please install Rust from https://rustup.rs
+    echo Install Rust from https://rustup.rs or run:
+    echo   winget install Rustlang.Rustup
     pause
     exit /b 1
+)
+
+set "HAS_MSVC=0"
+where link.exe >nul 2>nul && set "HAS_MSVC=1"
+if "%HAS_MSVC%"=="0" if exist "%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" (
+    for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2^>nul`) do set "HAS_MSVC=1"
+)
+if "%HAS_MSVC%"=="0" (
+    echo [WARNING] Visual Studio C++ Build Tools ^(link.exe^) were not detected.
+    echo Desktop builds require the Desktop development with C++ workload:
+    echo   winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+    echo ^(Option 3: Web Preview still works without C++ Build Tools.^)
+    echo.
 )
 
 if not exist "ui\node_modules" (
@@ -84,6 +101,7 @@ if exist "target\release\yap-app.exe" (
 goto dev_mode
 
 :dev_mode
+if exist "%USERPROFILE%\.cargo\bin" set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
 echo [RUN] Starting Yap Desktop in Live Dev Mode...
 call npx --prefix ui tauri dev
 exit /b %errorlevel%
@@ -94,14 +112,15 @@ cd ui && call npm run dev
 exit /b %errorlevel%
 
 :build_mode
-echo [BUILD] Building UI and standalone production executable...
+if exist "%USERPROFILE%\.cargo\bin" set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
+echo [BUILD] Building UI, standalone Yap.exe, and Windows installers...
 call npm --prefix ui run build
 if %errorlevel% neq 0 (
     echo [ERROR] UI build failed!
     pause
     exit /b %errorlevel%
 )
-call npx --prefix ui tauri build --no-bundle
+call npx --prefix ui tauri build
 if %errorlevel% neq 0 (
     echo [ERROR] Tauri build failed!
     pause
@@ -110,7 +129,9 @@ if %errorlevel% neq 0 (
 if exist "target\release\yap-app.exe" (
     copy /Y target\release\yap-app.exe Yap.exe
     echo.
-    echo [SUCCESS] Standalone Yap.exe successfully compiled with embedded UI assets!
+    echo [SUCCESS] Build complete!
+    echo   - Portable executable : Yap.exe
+    echo   - Windows installers  : target\release\bundle\ ^(NSIS .exe ^& .msi^)
 ) else (
     echo [ERROR] Build artifact target\release\yap-app.exe not found!
 )

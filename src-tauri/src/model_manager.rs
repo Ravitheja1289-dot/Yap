@@ -346,20 +346,19 @@ impl ModelManager {
                         "model_connected": true
                     }));
                 } else {
-                    // No model installed: provide acoustic VAD fallback with ZERO delay
+                    // No model installed yet: report unavailable until tiny.en download completes
                     let payload = serde_json::json!({
-                        "status": "fallback_ready",
-                        "model_connected": true,
+                        "status": "downloading",
+                        "model_connected": false,
                         "active_model": "tiny.en",
                         "installed": false,
-                        "fallback_mode": "acoustic_vad",
-                        "message": "Acoustic VAD fallback active (Zero Delay). Downloading Whisper Tiny (75 MB)..."
+                        "message": "No local Whisper model installed. Downloading Whisper Tiny (75 MB)..."
                     });
                     let _ = app_handle.emit("model://status", &payload);
                     let _ = app_handle.emit("yap://pipeline-state", serde_json::json!({
                         "state": "idle",
-                        "stt_ready": true,
-                        "model_connected": true
+                        "stt_ready": false,
+                        "model_connected": false
                     }));
 
                     // Auto-trigger background download of tiny.en (75 MB)

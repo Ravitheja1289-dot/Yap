@@ -24,23 +24,103 @@ function Write-YapHeader {
     Write-Host ""
 }
 
-function Test-Prerequisites {
-    Write-Host "[*] Checking environment prerequisites..." -ForegroundColor Gray
-    
-    if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-        Write-Error "Node.js was not found in PATH. Please install Node.js 18+ from https://nodejs.org"
-        exit 1
+function Add-CargoToSessionPath {
+    $cargoBin = Join-Path $env:USERPROFILE ".cargo\bin"
+    if ((Test-Path $cargoBin) -and ($env:PATH -notlike "*$cargoBin*")) {
+        $env:PATH = "$cargoBin;$env:PATH"
     }
-    
-    if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
-        Write-Error "Rust / Cargo was not found in PATH. Please install Rust from https://rustup.rs"
-        exit 1
+}
+
+function Test-MsvcBuildTools {
+    if (Get-Command link.exe -ErrorAction SilentlyContinue) {
+        return $true
+    }
+    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    if (Test-Path $vswhere) {
+        $installPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
+        if (-not [string]::IsNullOrWhiteSpace($installPath)) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Install-MissingWingetPackage {
+    param(
+        [string]$DisplayName,
+        [string]$PackageId,
+        [string]$OverrideArgs = ""
+    )
+
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+        Write-Host "    [!] winget not available. Please install $DisplayName manually." -ForegroundColor Red
+        return $false
+    }
+
+    $answer = Read-Host "    Install $DisplayName now via winget? (Y/n)"
+    if ($answer -eq 'n' -or $answer -eq 'N') {
+        return $false
+    }
+
+    Write-Host "    [*] Installing $DisplayName ($PackageId)..." -ForegroundColor Yellow
+    if ([string]::IsNullOrWhiteSpace($OverrideArgs)) {
+        winget install --id $PackageId -e --accept-package-agreements --accept-source-agreements
+    } else {
+        winget install --id $PackageId -e --accept-package-agreements --accept-source-agreements --override $OverrideArgs
+    }
+
+    return ($LASTEXITCODE -eq 0)
+}
+
+function Test-Prerequisites {
+    param(
+        [bool]$RequireNativeToolchain = $true
+    )
+
+    Write-Host "[*] Checking environment prerequisites..." -ForegroundColor Gray
+    Add-CargoToSessionPath
+
+    if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
+        Write-Host "    [MISSING] Node.js 18+ was not found in PATH." -ForegroundColor Red
+        $installed = Install-MissingWingetPackage -DisplayName "Node.js LTS" -PackageId "OpenJS.NodeJS.LTS"
+        if (-not $installed) {
+            Write-Error "Node.js is required. Install from https://nodejs.org and re-run."
+            exit 1
+        }
+    }
+
+    if ($RequireNativeToolchain) {
+        if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+            Write-Host "    [MISSING] Rust / Cargo was not found in PATH." -ForegroundColor Red
+            $installed = Install-MissingWingetPackage -DisplayName "Rust (rustup)" -PackageId "Rustlang.Rustup"
+            Add-CargoToSessionPath
+            if (-not $installed -or -not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+                Write-Error "Rust / Cargo is required. Install from https://rustup.rs and open a new terminal."
+                exit 1
+            }
+        }
+
+        if (-not (Test-MsvcBuildTools)) {
+            Write-Host "    [MISSING] Visual Studio C++ Build Tools (link.exe) not found." -ForegroundColor Red
+            Write-Host "              Rust on Windows (MSVC) requires the Desktop development with C++ workload." -ForegroundColor Gray
+            $installed = Install-MissingWingetPackage `
+                -DisplayName "Visual Studio 2022 Build Tools (C++)" `
+                -PackageId "Microsoft.VisualStudio.2022.BuildTools" `
+                -OverrideArgs "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+            if (-not $installed -or -not (Test-MsvcBuildTools)) {
+                Write-Error "Visual Studio C++ Build Tools are required for desktop builds. You can still run browser preview: .\run.ps1 -Mode browser"
+                exit 1
+            }
+        }
     }
 
     $nodeVersion = (node -v).Trim()
-    $cargoVersion = (cargo --version).Trim()
     Write-Host "    [OK] Node.js : $nodeVersion" -ForegroundColor Green
-    Write-Host "    [OK] Rust    : $cargoVersion" -ForegroundColor Green
+    if ($RequireNativeToolchain) {
+        $cargoVersion = (cargo --version).Trim()
+        Write-Host "    [OK] Rust    : $cargoVersion" -ForegroundColor Green
+        Write-Host "    [OK] MSVC    : Visual Studio C++ Build Tools detected" -ForegroundColor Green
+    }
 
     if (-not (Test-Path "ui\node_modules")) {
         Write-Host "[*] Installing UI dependencies (node_modules not found)..." -ForegroundColor Yellow
@@ -89,13 +169,24 @@ function Invoke-AllTests {
 }
 
 function Invoke-DesktopBuild {
-    Write-Host "`n[*] Building production Yap desktop bundle..." -ForegroundColor Cyan
+    Write-Host "`n[*] Building production Yap desktop executable and Windows installers..." -ForegroundColor Cyan
     node ui\node_modules\@tauri-apps\cli\tauri.js build
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Tauri build failed!"
+        exit $LASTEXITCODE
+    }
+    if (Test-Path "target\release\yap-app.exe") {
+        Copy-Item -Force "target\release\yap-app.exe" "Yap.exe"
+        Write-Host "`n[SUCCESS] Build complete!" -ForegroundColor Green
+        Write-Host "  - Portable executable : Yap.exe" -ForegroundColor Gray
+        Write-Host "  - Windows installers  : target\release\bundle\ (NSIS .exe & .msi)" -ForegroundColor Gray
+    }
 }
 
 # Main Execution Flow
 Write-YapHeader
-Test-Prerequisites
+$requireNative = ($Mode -ne 'browser')
+Test-Prerequisites -RequireNativeToolchain $requireNative
 
 if ($Mode -eq 'interactive') {
     Write-Host "`nPlease choose an action:" -ForegroundColor White

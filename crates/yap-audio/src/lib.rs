@@ -148,6 +148,7 @@ pub fn stereo_to_mono_append(interleaved: &[f32], output: &mut Vec<f32>) {
 pub struct AudioCaptureEngine {
     device: cpal::Device,
     config: StreamConfig,
+    sample_format: SampleFormat,
     active_stream: Option<Stream>,
     overflow_count: Arc<AtomicU64>,
 }
@@ -158,15 +159,21 @@ impl AudioCaptureEngine {
     pub fn new(loopback: bool) -> Result<Self, AudioError> {
         let host = cpal::default_host();
 
-        let device = if loopback {
-            host.default_output_device()
-                .ok_or_else(|| AudioError::DeviceNotFound("No default output for loopback".into()))?
+        let (device, default_config) = if loopback {
+            let dev = host
+                .default_output_device()
+                .ok_or_else(|| AudioError::DeviceNotFound("No default output for loopback".into()))?;
+            let cfg = dev.default_output_config()?;
+            (dev, cfg)
         } else {
-            host.default_input_device()
-                .ok_or_else(|| AudioError::DeviceNotFound("No default input microphone".into()))?
+            let dev = host
+                .default_input_device()
+                .ok_or_else(|| AudioError::DeviceNotFound("No default input microphone".into()))?;
+            let cfg = dev.default_input_config()?;
+            (dev, cfg)
         };
 
-        let default_config = device.default_input_config()?;
+        let sample_format = default_config.sample_format();
         let mut config: StreamConfig = default_config.into();
         // Configure 10ms low-latency fixed buffer size (480 frames at 48kHz)
         config.buffer_size = cpal::BufferSize::Fixed(480);
@@ -174,6 +181,7 @@ impl AudioCaptureEngine {
         Ok(Self {
             device,
             config,
+            sample_format,
             active_stream: None,
             overflow_count: Arc::new(AtomicU64::new(0)),
         })
@@ -197,7 +205,7 @@ impl AudioCaptureEngine {
             eprintln!("[ERROR] WASAPI Audio stream error: {err}");
         };
 
-        let stream = match self.device.default_input_config()?.sample_format() {
+        let stream = match self.sample_format {
             SampleFormat::F32 => self.device.build_input_stream(
                 &self.config,
                 move |data: &[f32], _| {
@@ -306,6 +314,11 @@ pub struct AudioResampler {
 
 impl AudioResampler {
     pub fn new(input_rate: u32, channels: usize, chunk_size: usize) -> Result<Self, AudioError> {
+        if channels == 0 {
+            return Err(AudioError::ResampleFailed(
+                "Channel count must be at least 1".into(),
+            ));
+        }
         let resampler = FftFixedInOut::<f32>::new(
             input_rate as usize,
             WHISPER_SAMPLE_RATE as usize,

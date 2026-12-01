@@ -416,6 +416,14 @@ pub struct GlobalHookManager {
 impl GlobalHookManager {
     /// Spawns the dedicated hook thread and returns the manager instance with an event receiver.
     pub fn start(mode: HotkeyMode) -> Result<Self, HookError> {
+        if HOOK_THREAD_ID.load(Ordering::SeqCst) != 0 || GLOBAL_HOOK.load(Ordering::SeqCst) != 0 {
+            return Err(HookError::AlreadyRunning);
+        }
+
+        // Drain any stale events left over from a previous hook session
+        while EVENT_QUEUE.pop().is_some() {}
+        IS_ARMED.store(false, Ordering::SeqCst);
+
         let (tx, rx) = crossbeam::channel::unbounded();
         let is_running = Arc::new(AtomicBool::new(true));
         let is_running_clone = is_running.clone();
@@ -578,6 +586,7 @@ pub struct HotkeyStateMachine {
     last_key_up_instant: Option<Instant>,
     last_vk_code: u32,
     keys_pressed_during_hold: u32,
+    chord_held: bool,
 }
 
 impl HotkeyStateMachine {
@@ -592,6 +601,7 @@ impl HotkeyStateMachine {
             last_key_up_instant: None,
             last_vk_code: 0,
             keys_pressed_during_hold: 0,
+            chord_held: false,
         }
     }
 
@@ -759,8 +769,14 @@ impl HotkeyStateMachine {
                 }
             }
             HotkeyMode::ToggleChord { modifier_mask, vk_code } => {
-                if event.vk_code == vk_code && !event.is_key_up {
-                    if check_modifiers_pressed(modifier_mask) {
+                if event.is_injected {
+                    return None;
+                }
+                if event.vk_code == vk_code {
+                    if event.is_key_up {
+                        self.chord_held = false;
+                    } else if !self.chord_held && check_modifiers_pressed(modifier_mask) {
+                        self.chord_held = true;
                         if !self.is_recording {
                             self.is_recording = true;
                             IS_ARMED.store(true, Ordering::Release);

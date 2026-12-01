@@ -307,26 +307,40 @@ export class TauriIpcClient implements ITauriIpc {
             mode?: string;
             is_starred?: boolean;
             starred?: boolean;
+            latency?: {
+              audioMs?: number;
+              sttMs?: number;
+              normalizationMs?: number;
+              injectionMs?: number;
+              totalMs?: number;
+            };
           }>
         >('get_history');
 
         if (Array.isArray(items)) {
-          return items.map((item) => ({
-            id: item.id,
-            timestamp: item.timestamp,
-            targetApp: item.target_app || item.targetApp || 'Active Window',
-            rawTranscript: item.raw_text || item.rawTranscript || item.text || '',
-            polishedText: item.text,
-            mode: (item.mode as DictationMode) || 'AUTO_POLISH',
-            latency: {
-              audioMs: Math.round((item.duration_seconds || 0) * 1000) || 14,
-              sttMs: 58,
-              normalizationMs: 18,
-              injectionMs: 4,
-              totalMs: 94,
-            },
-            starred: Boolean(item.is_starred ?? item.starred),
-          }));
+          return items.map((item) => {
+            const audioMs = item.latency?.audioMs ?? Math.round((item.duration_seconds || 0) * 1000);
+            const sttMs = item.latency?.sttMs ?? 0;
+            const normalizationMs = item.latency?.normalizationMs ?? 0;
+            const injectionMs = item.latency?.injectionMs ?? 0;
+            const totalMs = item.latency?.totalMs ?? (sttMs + normalizationMs + injectionMs);
+            return {
+              id: item.id,
+              timestamp: item.timestamp,
+              targetApp: item.target_app || item.targetApp || 'Active Window',
+              rawTranscript: item.raw_text || item.rawTranscript || item.text || '',
+              polishedText: item.text,
+              mode: (item.mode as DictationMode) || 'AUTO_POLISH',
+              latency: {
+                audioMs: Math.round(audioMs),
+                sttMs: Math.round(sttMs),
+                normalizationMs: Math.round(normalizationMs),
+                injectionMs: Math.round(injectionMs),
+                totalMs: Math.round(totalMs),
+              },
+              starred: Boolean(item.is_starred ?? item.starred),
+            };
+          });
         }
       } catch (err) {
         console.warn('[TauriIpcClient] get_history invoke failed:', err);

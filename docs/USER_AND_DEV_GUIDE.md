@@ -185,17 +185,28 @@ python scratch/run_benchmarks.py
 
 ---
 
-### 5.5 Building Production Release Binaries
-To build an optimized, production-ready release binary and Windows installer:
+### 5.5 Building Production Release Binaries & Auto-Updates
+To build an optimized, production-ready release binary and Windows installers (NSIS `.exe` and `.msi`):
 
 ```powershell
-cd ui
-npm run tauri build
+# Using the 1-click launcher (recommended; checks Node.js, Rust, and MSVC Build Tools):
+.\run.ps1 -Mode build
+# or:
+run.bat --build
 ```
 
 The resulting binaries are located in:
-- Executable: `src-tauri/target/release/yap.exe`
-- Installer: `src-tauri/target/release/bundle/msi/` or `nsis/`
+- Portable executable: `Yap.exe` (copied from `target/release/yap-app.exe`)
+- Windows installers: `target/release/bundle/nsis/` (`*-setup.exe`) and `target/release/bundle/msi/` (`*.msi`)
+
+#### GitHub Releases & In-App Auto-Updater
+Yap uses `tauri-plugin-updater` configured in `src-tauri/tauri.conf.json` to check `https://github.com/Ravitheja1289-dot/Yap/releases/latest/download/latest.json` on startup and show a non-intrusive **"Install & Restart"** banner in Yap Studio when a new SemVer (`MAJOR.MINOR.PATCH`) release is available.
+
+To publish a signed release via `.github/workflows/release.yml`:
+1. Generate a signing keypair: `npx --prefix ui tauri signer generate -w "$env:USERPROFILE\.tauri\yap.key"`
+2. Set the public key in `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`).
+3. Add `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to GitHub Repository Secrets.
+4. Push a version tag (`git tag v0.1.0 && git push origin v0.1.0`).
 
 ---
 

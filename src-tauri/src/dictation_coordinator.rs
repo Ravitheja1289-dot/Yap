@@ -133,6 +133,12 @@ impl DictationCoordinator {
             .map(|n| n.to_string_lossy().to_string())
     }
 
+    /// Hot-reloads a Whisper GGML model from `path` into the STT engine.
+    pub fn reload_model(&self, path: &std::path::Path) -> Result<(), String> {
+        let mut engine = self.stt_engine.lock().unwrap();
+        engine.load_model(path).map_err(|e| e.to_string())
+    }
+
     /// Spawns the dedicated hook evaluation worker thread hosting the Windows keyboard hook,
     /// and pre-loads the active Whisper GGML model in the background.
     pub fn start(&self, app: AppHandle) {
@@ -142,15 +148,18 @@ impl DictationCoordinator {
         std::thread::Builder::new()
             .name("yap-stt-preloader".into())
             .spawn(move || {
-                // Allow ModelManager::auto_initialize to select active model first
-                std::thread::sleep(Duration::from_millis(500));
-                if let Some((_id, model_path)) = resolve_active_model_path(&app_preload) {
-                    let mut engine = stt_preload.lock().unwrap();
-                    if !engine.is_model_loaded() {
-                        if let Err(e) = engine.load_model(&model_path) {
-                            eprintln!("[STT] Startup model preload failed: {e}");
+                // Poll briefly until ModelManager::auto_initialize resolves/migrates local models
+                for _ in 0..10 {
+                    if let Some((_id, model_path)) = resolve_active_model_path(&app_preload) {
+                        let mut engine = stt_preload.lock().unwrap();
+                        if !engine.is_model_loaded() {
+                            if let Err(e) = engine.load_model(&model_path) {
+                                eprintln!("[STT] Startup model preload failed: {e}");
+                            }
                         }
+                        break;
                     }
+                    std::thread::sleep(Duration::from_millis(200));
                 }
             })
             .ok();
@@ -435,9 +444,11 @@ impl DictationCoordinator {
                     s.active_mode
                 };
 
-                // Show widget overlay without stealing focus
+                // Show widget overlay without stealing focus or resetting user-dragged position
                 if let Some(widget) = app.get_webview_window("widget") {
-                    let _ = crate::commands::window::show_hud_noactivate(widget);
+                    if !widget.is_visible().unwrap_or(false) {
+                        let _ = crate::commands::window::show_hud_in_place(widget);
+                    }
                 }
 
                 let mode_str = match mode {
@@ -486,7 +497,7 @@ impl DictationCoordinator {
                         session.stop_flag.store(true, Ordering::SeqCst);
                         let _ = session.join_handle.join();
                     }
-                    Self::complete_transcription_inner(state, post_processor, app, raw);
+                    Self::complete_transcription_inner(state, post_processor, app, raw, 0.0);
                     return;
                 }
 
@@ -512,6 +523,7 @@ impl DictationCoordinator {
                                 &post_proc,
                                 &app_handle,
                                 String::new(),
+                                0.0,
                             );
                             return;
                         }
@@ -560,6 +572,7 @@ impl DictationCoordinator {
                                     &post_proc,
                                     &app_handle,
                                     res.text,
+                                    res.latency_ms,
                                 );
                             }
                             Err(e) => {
@@ -618,7 +631,7 @@ impl DictationCoordinator {
     /// Passes raw transcription to the post-processor, injects into the preserved
     /// `target_context` on a background threadpool, emits `success`, and resets to idle.
     pub fn complete_transcription(&self, app: &AppHandle, raw_text: String) {
-        Self::complete_transcription_inner(&self.state, &self.post_processor, app, raw_text);
+        Self::complete_transcription_inner(&self.state, &self.post_processor, app, raw_text, 0.0);
     }
 
     /// Internal helper executing transcription completion on a background threadpool.
@@ -627,6 +640,7 @@ impl DictationCoordinator {
         post_processor: &Arc<YapPostProcessor>,
         app: &AppHandle,
         raw_text: String,
+        stt_ms: f64,
     ) {
         let (target_ctx, duration, mode) = match Self::extract_for_completion(state) {
             Some(data) => data,
@@ -658,6 +672,7 @@ impl DictationCoordinator {
                     _ => ContextProfile::General,
                 };
 
+                let norm_start = Instant::now();
                 let processed_text = if raw_text.is_empty() {
                     String::new()
                 } else if mode == DictationMode::Raw {
@@ -679,15 +694,43 @@ impl DictationCoordinator {
                     let post_res = local_proc.process(&raw_text, profile, "");
                     post_res.text
                 };
+                let normalization_ms = norm_start.elapsed().as_secs_f64() * 1000.0;
 
-                // 2. Inject text into foreground window via yap_injector::TextInjector
-                if !processed_text.is_empty() {
-                    if let Some(ref ctx) = target_ctx {
-                        let _ = yap_injector::TextInjector::inject(&processed_text, ctx);
+                let settings = app_handle
+                    .try_state::<crate::storage_manager::StorageManager>()
+                    .map(|s| s.get_settings())
+                    .unwrap_or_default();
+
+                // 2. Inject text into foreground window via yap_injector::TextInjector if auto_paste is enabled
+                let inject_start = Instant::now();
+                if !processed_text.is_empty() && settings.auto_paste {
+                    let inject_res = if let Some(ref ctx) = target_ctx {
+                        yap_injector::TextInjector::inject(&processed_text, ctx)
                     } else {
-                        let _ = yap_injector::TextInjector::inject_direct_unicode(&processed_text);
+                        yap_injector::TextInjector::inject_direct_unicode(&processed_text)
+                    };
+                    if let Err(e) = inject_res {
+                        eprintln!("[Coordinator] Text injection failed: {e}");
+                        let _ = app_handle.emit(
+                            "yap://pipeline-state",
+                            serde_json::json!({
+                                "state": "error",
+                                "error": format!("Text injection failed: {e}"),
+                            }),
+                        );
+                        return;
                     }
                 }
+                let injection_ms = inject_start.elapsed().as_secs_f64() * 1000.0;
+
+                let audio_ms = duration * 1000.0;
+                let latency_breakdown = crate::storage_manager::LatencyBreakdown {
+                    audio_ms,
+                    stt_ms,
+                    normalization_ms,
+                    injection_ms,
+                    total_ms: stt_ms + normalization_ms + injection_ms,
+                };
 
                 // 3. Save transcription to local storage
                 let id = format!(
@@ -705,29 +748,26 @@ impl DictationCoordinator {
                     DictationMode::Formal => "FORMAL",
                 };
 
-                if !processed_text.is_empty() {
+                if !processed_text.is_empty() && !settings.zero_retention {
                     if let Some(storage) =
                         app_handle.try_state::<crate::storage_manager::StorageManager>()
                     {
-                        let settings = storage.get_settings();
-                        if !settings.zero_retention {
-                            let item = crate::storage_manager::HistoryItem {
-                                id: id.clone(),
-                                text: processed_text.clone(),
-                                raw_text: raw_text.clone(),
-                                timestamp: std::time::SystemTime::now()
-                                    .duration_since(std::time::UNIX_EPOCH)
-                                    .unwrap_or_default()
-                                    .as_millis() as u64,
-                                duration_seconds: duration,
-                                word_count: processed_text.split_whitespace().count(),
-                                target_app: app_name.clone(),
-                                mode: mode_str.to_string(),
-                                is_starred: false,
-                                latency: None,
-                            };
-                            storage.save_history_item(item);
-                        }
+                        let item = crate::storage_manager::HistoryItem {
+                            id: id.clone(),
+                            text: processed_text.clone(),
+                            raw_text: raw_text.clone(),
+                            timestamp: std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .unwrap_or_default()
+                                .as_millis() as u64,
+                            duration_seconds: duration,
+                            word_count: processed_text.split_whitespace().count(),
+                            target_app: app_name.clone(),
+                            mode: mode_str.to_string(),
+                            is_starred: false,
+                            latency: Some(latency_breakdown.clone()),
+                        };
+                        storage.save_history_item(item);
                     }
                 }
 
@@ -737,9 +777,12 @@ impl DictationCoordinator {
                     serde_json::json!({
                         "id": id,
                         "text": processed_text,
+                        "raw_text": raw_text,
                         "duration": duration,
                         "targetApp": app_name,
                         "target_app": app_name,
+                        "mode": mode_str,
+                        "latency": latency_breakdown,
                     }),
                 );
 

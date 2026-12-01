@@ -237,10 +237,9 @@ impl FocusGuard {
             if fg != target_hwnd {
                 let _ = SetForegroundWindow(target_hwnd);
                 let _ = BringWindowToTop(target_hwnd);
+                // 15ms settling delay for Win32 focus transition and message queue stabilization
+                std::thread::sleep(Duration::from_millis(15));
             }
-
-            // 15ms settling delay for Win32 focus transition and message queue stabilization
-            std::thread::sleep(Duration::from_millis(15));
 
             Self {
                 target_hwnd,
@@ -318,8 +317,13 @@ impl ClipboardGuard {
                 .collect();
             let size_bytes = utf16.len() * std::mem::size_of::<u16>();
 
-            let h_mem = GlobalAlloc(GMEM_MOVEABLE, size_bytes)
-                .map_err(InjectionError::MemoryAllocFailed)?;
+            let h_mem = match GlobalAlloc(GMEM_MOVEABLE, size_bytes) {
+                Ok(h) => h,
+                Err(e) => {
+                    let _ = CloseClipboard();
+                    return Err(InjectionError::MemoryAllocFailed(e));
+                }
+            };
             let ptr = GlobalLock(h_mem) as *mut u16;
             if ptr.is_null() {
                 let _ = GlobalFree(h_mem);
@@ -534,16 +538,16 @@ impl ClipboardGuard {
             std::thread::sleep(Duration::from_millis(5));
         }
 
-        // Restore backup text if available
-        if let Some(ref backup) = self.backup_text {
-            let latest_seq = unsafe { GetClipboardSequenceNumber() };
-            if latest_seq != self.prepared_seq {
-                return;
-            }
+        // Restore backup text if available, or clear the dictated payload if clipboard was empty/non-text
+        let latest_seq = unsafe { GetClipboardSequenceNumber() };
+        if latest_seq != self.prepared_seq {
+            return;
+        }
 
-            if Self::acquire_clipboard_with_retry().is_ok() {
-                unsafe {
-                    let _ = EmptyClipboard();
+        if Self::acquire_clipboard_with_retry().is_ok() {
+            unsafe {
+                let _ = EmptyClipboard();
+                if let Some(ref backup) = self.backup_text {
                     let size_bytes = backup.len() * std::mem::size_of::<u16>();
                     if let Ok(h_mem) = GlobalAlloc(GMEM_MOVEABLE, size_bytes) {
                         let ptr = GlobalLock(h_mem) as *mut u16;
@@ -557,8 +561,8 @@ impl ClipboardGuard {
                             let _ = GlobalFree(h_mem);
                         }
                     }
-                    let _ = CloseClipboard();
                 }
+                let _ = CloseClipboard();
             }
         }
     }

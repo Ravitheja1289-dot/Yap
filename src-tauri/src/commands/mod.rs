@@ -8,9 +8,11 @@
 pub mod dictation;
 pub mod model;
 pub mod storage;
+pub mod updater;
 pub mod window;
 
 pub use dictation::*;
 pub use model::*;
 pub use storage::*;
+pub use updater::*;
 pub use window::*;

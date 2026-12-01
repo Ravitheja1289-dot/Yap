@@ -122,7 +122,7 @@ The project is structured as a modular multi-crate workspace:
 
 ### 1-Click Launch
 
-Simply run the interactive launcher script from the repository root:
+Simply run the interactive launcher script from the repository root (`run.bat` or `.\run.ps1` in PowerShell). Both scripts check for **Node.js**, **Rust/Cargo** (including `%USERPROFILE%\.cargo\bin`), and **Visual Studio C++ Build Tools** before building:
 
 ```cmd
 run.bat
@@ -131,8 +131,8 @@ run.bat
 Select from the menu options:
 1. **Launch Standalone Desktop App**: Starts the compiled offline desktop application.
 2. **Launch Live Dev Mode**: Runs the full desktop app with Vite hot-reloading.
-3. **Launch Browser Preview**: Starts the standalone web interface in your browser.
-4. **Build Standalone Release Executable**: Compiles an optimized native binary.
+3. **Launch Browser Preview**: Starts the standalone web interface in your browser (no C++ Build Tools required).
+4. **Build Standalone Release Executable & Installers**: Compiles `Yap.exe` and Windows NSIS/MSI installers (`target/release/bundle/`).
 5. **Run Workspace Test Suite**: Executes all unit, integration, and UI test suites.
 
 ### Manual Commands

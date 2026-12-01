@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/yap-audio",
+    "crates/yap-core",
     "crates/yap-hotkey",
     "crates/yap-context",
     "crates/yap-injector",

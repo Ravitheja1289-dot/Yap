@@ -108,6 +108,7 @@ export class HudStateMachine {
   private isTauriConnected: boolean = false;
   private durationIntervalId: ReturnType<typeof setInterval> | null = null;
   private downloadSimTimer: ReturnType<typeof setInterval> | null = null;
+  private resetTimerId: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     initialMode: DictationMode = 'AUTO_POLISH',
@@ -239,6 +240,10 @@ export class HudStateMachine {
 
     switch (event.type) {
       case 'START_RECORDING':
+        if (this.resetTimerId) {
+          clearTimeout(this.resetTimerId);
+          this.resetTimerId = null;
+        }
         this.currentContext = {
           ...prev,
           state: 'LISTENING',
@@ -326,7 +331,13 @@ export class HudStateMachine {
           state: 'SUCCESS',
           history: updatedHistory,
         };
-        setTimeout(() => this.transition({ type: 'RESET' }), 1200);
+        if (this.resetTimerId) clearTimeout(this.resetTimerId);
+        this.resetTimerId = setTimeout(() => {
+          this.resetTimerId = null;
+          if (this.currentContext.state === 'SUCCESS') {
+            this.transition({ type: 'RESET' });
+          }
+        }, 1200);
         break;
       }
 
@@ -336,7 +347,13 @@ export class HudStateMachine {
           state: 'ERROR',
           errorMessage: event.message,
         };
-        setTimeout(() => this.transition({ type: 'RESET' }), 2500);
+        if (this.resetTimerId) clearTimeout(this.resetTimerId);
+        this.resetTimerId = setTimeout(() => {
+          this.resetTimerId = null;
+          if (this.currentContext.state === 'ERROR') {
+            this.transition({ type: 'RESET' });
+          }
+        }, 2500);
         break;
 
       case 'SET_MODE': {
@@ -834,8 +851,21 @@ export class HudStateMachine {
         targetApp?: string;
         target_app?: string;
         mode?: DictationMode;
+        latency?: {
+          audioMs?: number;
+          sttMs?: number;
+          normalizationMs?: number;
+          injectionMs?: number;
+          totalMs?: number;
+        };
       }>('yap://transcription-added', (payload) => {
         if (!payload || !payload.text) return;
+
+        const audioMs = payload.latency?.audioMs ?? Math.round((payload.duration || 0) * 1000);
+        const sttMs = payload.latency?.sttMs ?? 0;
+        const normalizationMs = payload.latency?.normalizationMs ?? 0;
+        const injectionMs = payload.latency?.injectionMs ?? 0;
+        const totalMs = payload.latency?.totalMs ?? (sttMs + normalizationMs + injectionMs);
 
         const newItem: TranscriptionHistoryItem = {
           id: payload.id || `hist-${Date.now()}`,
@@ -845,11 +875,11 @@ export class HudStateMachine {
           polishedText: payload.text,
           mode: payload.mode || this.currentContext.mode,
           latency: {
-            audioMs: Math.round((payload.duration || 0) * 1000),
-            sttMs: 0,
-            normalizationMs: 0,
-            injectionMs: 0,
-            totalMs: 0,
+            audioMs: Math.round(audioMs),
+            sttMs: Math.round(sttMs),
+            normalizationMs: Math.round(normalizationMs),
+            injectionMs: Math.round(injectionMs),
+            totalMs: Math.round(totalMs),
           },
         };
 
@@ -923,13 +953,15 @@ export class HudStateMachine {
       );
       this.unlistenFns.push(unlistenModelProgress);
 
-      const unlistenModelComplete = await this.tauriIpc.listen<{ model_id?: string; modelId?: string } | string>(
+      const unlistenModelComplete = await this.tauriIpc.listen<
+        { model_name?: string; model_id?: string; modelId?: string } | string
+      >(
         'model://download-complete',
         (payload) => {
           const modelId =
             typeof payload === 'string'
               ? payload
-              : payload?.model_id || payload?.modelId || this.currentContext.activeModelId;
+              : payload?.model_name || payload?.model_id || payload?.modelId || this.currentContext.activeModelId;
           this.transition({
             type: 'MODEL_DOWNLOAD_COMPLETE',
             modelId,

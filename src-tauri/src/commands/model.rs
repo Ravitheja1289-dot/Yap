@@ -93,7 +93,12 @@ pub fn delete_model(
 #[tauri::command]
 pub fn set_active_model(
     state: tauri::State<ModelManager>,
+    coordinator: tauri::State<crate::DictationCoordinator>,
     model_id: String,
 ) -> Result<(), String> {
-    state.set_active_model(&model_id)
+    state.set_active_model(&model_id)?;
+    if let Ok(Some(path)) = state.get_active_model_path() {
+        let _ = coordinator.reload_model(&path);
+    }
+    Ok(())
 }

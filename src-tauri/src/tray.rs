@@ -55,28 +55,16 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                     let _ = crate::commands::window::open_main_window(app.clone());
                 }
                 "mode_auto" => {
-                    let _ = app.emit("yap://hud_event", serde_json::json!({
-                        "type": "SET_MODE",
-                        "mode": "AUTO_POLISH"
-                    }));
+                    apply_tray_mode(app, yap_core::DictationMode::AutoPolish, "AUTO_POLISH");
                 }
                 "mode_code" => {
-                    let _ = app.emit("yap://hud_event", serde_json::json!({
-                        "type": "SET_MODE",
-                        "mode": "CODE"
-                    }));
+                    apply_tray_mode(app, yap_core::DictationMode::Code, "CODE");
                 }
                 "mode_formal" => {
-                    let _ = app.emit("yap://hud_event", serde_json::json!({
-                        "type": "SET_MODE",
-                        "mode": "FORMAL"
-                    }));
+                    apply_tray_mode(app, yap_core::DictationMode::Formal, "FORMAL");
                 }
                 "mode_raw" => {
-                    let _ = app.emit("yap://hud_event", serde_json::json!({
-                        "type": "SET_MODE",
-                        "mode": "RAW"
-                    }));
+                    apply_tray_mode(app, yap_core::DictationMode::Raw, "RAW");
                 }
                 "pause_hotkeys" => {
                     // Toggle hotkey coordinator state
@@ -109,4 +97,22 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let _tray = tray_builder.build(app)?;
 
     Ok(())
+}
+
+fn apply_tray_mode(app: &AppHandle, mode: yap_core::DictationMode, mode_str: &str) {
+    if let Some(coordinator) = app.try_state::<crate::DictationCoordinator>() {
+        coordinator.set_mode(mode);
+    }
+    if let Some(storage) = app.try_state::<crate::StorageManager>() {
+        let mut settings = storage.get_settings();
+        settings.active_mode = mode_str.to_string();
+        storage.save_settings(settings);
+    }
+    let _ = app.emit(
+        "yap://hud_event",
+        serde_json::json!({
+            "type": "SET_MODE",
+            "mode": mode_str
+        }),
+    );
 }
