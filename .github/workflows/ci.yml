@@ -1,0 +1,44 @@
+name: CI Verification
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install UI dependencies
+        run: npm --prefix ui ci
+
+      - name: Run UI TypeScript check
+        run: npm --prefix ui run typecheck
+
+      - name: Run UI production build
+        run: npm --prefix ui run build
+
+      - name: Run test suite
+        run: node --test tests/ui-build-and-types.test.mjs tests/updater-and-settings.test.mjs tests/ci-and-release-hygiene.test.mjs
+
+      - name: Run Rust workspace tests
+        run: cargo test --workspace

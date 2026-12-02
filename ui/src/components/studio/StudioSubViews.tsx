@@ -114,24 +114,6 @@ function countWords(text: string): number {
   return trimmed ? trimmed.split(/\s+/).length : 0;
 }
 
-function loadSavedText(key: string): string {
-  if (typeof window === 'undefined' || !window.localStorage) return '';
-  try {
-    return window.localStorage.getItem(key) ?? '';
-  } catch {
-    return '';
-  }
-}
-
-function saveText(key: string, value: string): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    // Ignore storage quota errors
-  }
-}
-
 function loadLocalDictionary(): DictionaryEntry[] {
   if (typeof window === 'undefined' || !window.localStorage) return [];
   try {
@@ -253,10 +235,22 @@ function persistLocalVocabulary(dict: DictionaryEntry[], snips: SnippetEntry[]):
   return combined;
 }
 
-function loadStylePrefs(fallbackMode: DictationMode): StylePrefs {
+function loadStylePrefs(
+  fallbackMode: DictationMode,
+  settings?: { autoPunctuation?: boolean; formatNumbers?: boolean }
+): StylePrefs {
   const defaultStyle = MODE_TO_STYLE[fallbackMode] ?? 'natural';
+  const defaultAutoPunctuation =
+    typeof settings?.autoPunctuation === 'boolean' ? settings.autoPunctuation : true;
+  const defaultFormatNumbers =
+    typeof settings?.formatNumbers === 'boolean' ? settings.formatNumbers : true;
+
   if (typeof window === 'undefined' || !window.localStorage) {
-    return { selectedStyle: defaultStyle, autoPunctuation: true, formatNumbers: true };
+    return {
+      selectedStyle: defaultStyle,
+      autoPunctuation: defaultAutoPunctuation,
+      formatNumbers: defaultFormatNumbers,
+    };
   }
   try {
     const saved = window.localStorage.getItem('yap_style_prefs');
@@ -275,16 +269,28 @@ function loadStylePrefs(fallbackMode: DictationMode): StylePrefs {
         return {
           selectedStyle: validStyle,
           autoPunctuation:
-            typeof record.autoPunctuation === 'boolean' ? record.autoPunctuation : true,
+            typeof settings?.autoPunctuation === 'boolean'
+              ? settings.autoPunctuation
+              : typeof record.autoPunctuation === 'boolean'
+              ? record.autoPunctuation
+              : true,
           formatNumbers:
-            typeof record.formatNumbers === 'boolean' ? record.formatNumbers : true,
+            typeof settings?.formatNumbers === 'boolean'
+              ? settings.formatNumbers
+              : typeof record.formatNumbers === 'boolean'
+              ? record.formatNumbers
+              : true,
         };
       }
     }
   } catch {
     // Ignore malformed JSON
   }
-  return { selectedStyle: defaultStyle, autoPunctuation: true, formatNumbers: true };
+  return {
+    selectedStyle: defaultStyle,
+    autoPunctuation: defaultAutoPunctuation,
+    formatNumbers: defaultFormatNumbers,
+  };
 }
 
 function persistStylePrefs(prefs: StylePrefs): void {
@@ -299,9 +305,9 @@ function persistStylePrefs(prefs: StylePrefs): void {
 /**
  * StudioSubViews - Secondary Studio Workspace Views.
  *
- * Renders the five dedicated studio sub-views (`notetaker`, `insights`,
- * `dictionary`, `snippets`, `style`, and `scratchpad`) backed strictly by real
- * state, local persistence, and Tauri IPC without hardcoded placeholder data.
+ * Renders the dedicated studio sub-views (`insights`, `dictionary`,
+ * `snippets`, and `style`) backed strictly by real state, local persistence,
+ * and Tauri IPC without hardcoded placeholder data.
  */
 export const StudioSubViews: React.FC<StudioSubViewsProps> = ({
   activeTab,
@@ -311,10 +317,7 @@ export const StudioSubViews: React.FC<StudioSubViewsProps> = ({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Sub-view 1: Notetaker
-  const [noteContent, setNoteContent] = useState<string>(() => loadSavedText('yap_notes'));
-
-  // Sub-view 2 & 3: Dictionary & Snippets
+  // Dictionary & Snippets
   const [dictionary, setDictionary] = useState<DictionaryEntry[]>(loadLocalDictionary);
   const [newWord, setNewWord] = useState('');
   const [newReplacement, setNewReplacement] = useState('');
@@ -323,14 +326,11 @@ export const StudioSubViews: React.FC<StudioSubViewsProps> = ({
   const [newTrigger, setNewTrigger] = useState('');
   const [newExpansion, setNewExpansion] = useState('');
 
-  // Sub-view 4: Style preferences
-  const [stylePrefs, setStylePrefs] = useState<StylePrefs>(() => loadStylePrefs(context.mode));
-  const prevModeRef = useRef<DictationMode>(context.mode);
-
-  // Sub-view 5: Scratchpad
-  const [scratchpadText, setScratchpadText] = useState<string>(() =>
-    loadSavedText('yap_scratchpad')
+  // Style preferences
+  const [stylePrefs, setStylePrefs] = useState<StylePrefs>(() =>
+    loadStylePrefs(context.mode, context.settings)
   );
+  const prevModeRef = useRef<DictationMode>(context.mode);
 
   // Cleanup copy timer on unmount
   useEffect(() => {
@@ -419,6 +419,31 @@ export const StudioSubViews: React.FC<StudioSubViewsProps> = ({
     }
   }, [context.mode]);
 
+  // Sync external settings changes into Style preferences
+  useEffect(() => {
+    const nextAutoPunct = context.settings?.autoPunctuation;
+    const nextFormatNums = context.settings?.formatNumbers;
+    if (typeof nextAutoPunct !== 'boolean' && typeof nextFormatNums !== 'boolean') return;
+
+    setStylePrefs((prev) => {
+      const updatedAutoPunct =
+        typeof nextAutoPunct === 'boolean' ? nextAutoPunct : prev.autoPunctuation;
+      const updatedFormatNums =
+        typeof nextFormatNums === 'boolean' ? nextFormatNums : prev.formatNumbers;
+      if (
+        updatedAutoPunct === prev.autoPunctuation &&
+        updatedFormatNums === prev.formatNumbers
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        autoPunctuation: updatedAutoPunct,
+        formatNumbers: updatedFormatNums,
+      };
+    });
+  }, [context.settings?.autoPunctuation, context.settings?.formatNumbers]);
+
   const handleCopy = useCallback(
     async (key: string, text: string) => {
       await stateMachine.copyToClipboard(text);
@@ -430,11 +455,6 @@ export const StudioSubViews: React.FC<StudioSubViewsProps> = ({
     },
     [stateMachine]
   );
-
-  const handleNoteChange = useCallback((text: string) => {
-    setNoteContent(text);
-    saveText('yap_notes', text);
-  }, []);
 
   const handleAddWord = useCallback(
     (e: React.FormEvent) => {
@@ -539,18 +559,27 @@ export const StudioSubViews: React.FC<StudioSubViewsProps> = ({
     [stateMachine]
   );
 
-  const handleToggleAutoPunctuation = useCallback((checked: boolean) => {
-    setStylePrefs((prev) => ({ ...prev, autoPunctuation: checked }));
-  }, []);
+  const handleToggleAutoPunctuation = useCallback(
+    (checked: boolean) => {
+      setStylePrefs((prev) => ({ ...prev, autoPunctuation: checked }));
+      stateMachine.transition({
+        type: 'UPDATE_SETTINGS',
+        settings: { autoPunctuation: checked },
+      });
+    },
+    [stateMachine]
+  );
 
-  const handleToggleFormatNumbers = useCallback((checked: boolean) => {
-    setStylePrefs((prev) => ({ ...prev, formatNumbers: checked }));
-  }, []);
-
-  const handleScratchpadChange = useCallback((text: string) => {
-    setScratchpadText(text);
-    saveText('yap_scratchpad', text);
-  }, []);
+  const handleToggleFormatNumbers = useCallback(
+    (checked: boolean) => {
+      setStylePrefs((prev) => ({ ...prev, formatNumbers: checked }));
+      stateMachine.transition({
+        type: 'UPDATE_SETTINGS',
+        settings: { formatNumbers: checked },
+      });
+    },
+    [stateMachine]
+  );
 
   // Memoized Insights metrics computed directly from context.history
   const insightsMetrics = useMemo<InsightsMetrics>(() => {
@@ -597,75 +626,7 @@ export const StudioSubViews: React.FC<StudioSubViewsProps> = ({
     };
   }, [context.history]);
 
-  const noteLineCount = useMemo(
-    () => (noteContent.trim() ? noteContent.split('\n').length : 0),
-    [noteContent]
-  );
-
-  const scratchpadStats = useMemo(
-    () => ({
-      words: countWords(scratchpadText),
-      chars: scratchpadText.length,
-    }),
-    [scratchpadText]
-  );
-
   switch (activeTab) {
-    case 'notetaker':
-      return (
-        <div className="space-y-6 max-w-5xl">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h2 className="text-xl font-semibold text-yap-text tracking-tight">AI Notetaker</h2>
-              <p className="text-xs text-yap-text-muted mt-0.5">
-                Real-time meeting notes, structured summaries, and executive action items.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => handleCopy('note', noteContent)}
-                disabled={!noteContent.trim()}
-                className={`px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-2 transition-colors ${FOCUS_RING_CLASS} ${
-                  copiedKey === 'note'
-                    ? 'bg-teal-500/10 border-teal-600/40 dark:border-teal-400/40 text-teal-700 dark:text-teal-400 cursor-pointer'
-                    : noteContent.trim()
-                    ? 'bg-yap-card-hover hover:bg-yap-border border-yap-border text-yap-text cursor-pointer'
-                    : 'bg-yap-card border-yap-border text-yap-text-dim cursor-not-allowed opacity-50'
-                }`}
-              >
-                {copiedKey === 'note' ? (
-                  <Check className="w-3.5 h-3.5" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5" />
-                )}
-                <span>{copiedKey === 'note' ? 'Copied' : 'Copy Markdown'}</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="bg-yap-card border border-yap-border rounded-2xl p-5 shadow-sm space-y-4 transition-colors">
-            <textarea
-              value={noteContent}
-              onChange={(e) => handleNoteChange(e.target.value)}
-              rows={12}
-              aria-label="Meeting notes editor"
-              placeholder="Start speaking or type meeting notes here..."
-              className={`w-full bg-yap-input-bg border border-yap-input-border rounded-xl p-4 text-xs font-mono text-yap-text placeholder-yap-text-dim resize-none leading-relaxed focus:border-teal-600/40 dark:focus:border-teal-400/40 transition-colors ${FOCUS_RING_CLASS}`}
-            />
-            <div className="flex items-center justify-between text-[11px] text-yap-text-dim">
-              <div className="flex items-center gap-1.5 text-teal-700 dark:text-teal-400">
-                <span className="w-1.5 h-1.5 rounded-full bg-teal-600 dark:bg-teal-400" />
-                <span>Auto-saved locally</span>
-              </div>
-              <span className="font-mono tabular-nums">
-                {noteLineCount} {noteLineCount === 1 ? 'line' : 'lines'}
-              </span>
-            </div>
-          </div>
-        </div>
-      );
-
     case 'insights': {
       const { totalSessions, totalWords, avgLatencyMs, avgWpm, recentSessions } = insightsMetrics;
 
@@ -1073,77 +1034,6 @@ export const StudioSubViews: React.FC<StudioSubViewsProps> = ({
                   className={`w-4 h-4 accent-teal-600 dark:accent-teal-400 rounded cursor-pointer ${FOCUS_RING_CLASS}`}
                 />
               </label>
-            </div>
-          </div>
-        </div>
-      );
-
-    case 'scratchpad':
-      return (
-        <div className="space-y-6 max-w-5xl">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h2 className="text-xl font-semibold text-yap-text tracking-tight">
-                Voice Writing Scratchpad
-              </h2>
-              <p className="text-xs text-yap-text-muted mt-0.5">
-                Distraction-free canvas for drafting essays, emails, or free-flowing thoughts.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => handleCopy('scratch', scratchpadText)}
-                disabled={!scratchpadText.trim()}
-                className={`px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-2 transition-colors ${FOCUS_RING_CLASS} ${
-                  copiedKey === 'scratch'
-                    ? 'bg-teal-500/10 border-teal-600/40 dark:border-teal-400/40 text-teal-700 dark:text-teal-400 cursor-pointer'
-                    : scratchpadText.trim()
-                    ? 'bg-yap-card-hover hover:bg-yap-border border-yap-border text-yap-text cursor-pointer'
-                    : 'bg-yap-card border-yap-border text-yap-text-dim cursor-not-allowed opacity-50'
-                }`}
-              >
-                {copiedKey === 'scratch' ? (
-                  <Check className="w-3.5 h-3.5" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5" />
-                )}
-                <span>{copiedKey === 'scratch' ? 'Copied' : 'Copy all'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleScratchpadChange('')}
-                disabled={!scratchpadText}
-                className={`px-3 py-1.5 rounded-xl bg-yap-card hover:bg-yap-card-hover border border-yap-border text-xs font-medium text-yap-text-muted hover:text-yap-text disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer ${FOCUS_RING_CLASS}`}
-              >
-                Clear
-              </button>
-            </div>
-          </div>
-
-          <div className="bg-yap-card border border-yap-border rounded-2xl p-5 shadow-sm space-y-4 transition-colors">
-            <textarea
-              value={scratchpadText}
-              onChange={(e) => handleScratchpadChange(e.target.value)}
-              rows={14}
-              aria-label="Voice writing scratchpad"
-              placeholder="Start speaking or typing..."
-              className={`w-full bg-yap-input-bg border border-yap-input-border rounded-xl p-4 text-xs font-sans text-yap-text placeholder-yap-text-dim resize-none leading-relaxed focus:border-teal-600/40 dark:focus:border-teal-400/40 transition-colors ${FOCUS_RING_CLASS}`}
-            />
-            <div className="flex items-center justify-between text-[11px] text-yap-text-dim">
-              <div className="flex items-center gap-4 font-mono tabular-nums">
-                <span>
-                  {scratchpadStats.words} {scratchpadStats.words === 1 ? 'word' : 'words'}
-                </span>
-                <span>
-                  {scratchpadStats.chars}{' '}
-                  {scratchpadStats.chars === 1 ? 'character' : 'characters'}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5 text-teal-700 dark:text-teal-400">
-                <span className="w-1.5 h-1.5 rounded-full bg-teal-600 dark:bg-teal-400" />
-                <span>Auto-saved locally</span>
-              </div>
             </div>
           </div>
         </div>

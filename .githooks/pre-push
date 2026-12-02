@@ -1,0 +1,10 @@
+#!/usr/bin/env sh
+set -e
+
+echo "[pre-push] Running UI TypeScript typecheck..."
+npm --prefix ui run typecheck
+
+echo "[pre-push] Running tests/ suite..."
+node --test tests/*.test.mjs
+
+echo "[pre-push] All checks passed!"

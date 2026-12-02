@@ -633,205 +633,67 @@ export const YapHubWindow: React.FC<YapHubWindowProps> = ({
           </div>
         )}
 
-        {/* TAB 2: AUDIO & WASAPI */}
-        {activeTab === 'audio' && (
-          <div className="space-y-4">
-            <section className="p-5 rounded-xl bg-yap-card border border-yap-border space-y-4">
-              <div className="space-y-1">
-                <h2 className="text-xs font-semibold text-yap-text">
-                  Audio &amp; WASAPI capture pipeline
-                </h2>
-                <p className="text-[11px] text-yap-text-muted leading-relaxed">
-                  Powered by <code className="font-mono text-yap-text">yap-core</code> WASAPI capture, lock-free{' '}
-                  <code className="font-mono text-yap-text">rtrb</code> ring buffering, and{' '}
-                  <code className="font-mono text-yap-text">rubato</code> resampling to Whisper&apos;s native format.
-                </p>
-              </div>
-
-              <div className="space-y-2.5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3.5 rounded-xl bg-yap-input-bg border border-yap-input-border">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Radio className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
-                    <div className="min-w-0">
-                      <div className="text-xs font-medium text-yap-text truncate">
-                        {context.settings.audioDevice || 'Default Communications Endpoint'}
-                      </div>
-                      <div className="text-[11px] text-yap-text-muted font-mono tabular-nums">
-                        WASAPI 16,000 Hz • 32-bit float mono • 480-frame (10 ms) fixed buffer
-                      </div>
-                    </div>
-                  </div>
-                  <span className="px-2 py-0.5 rounded-full bg-teal-500/10 border border-teal-600/30 dark:border-teal-400/30 text-teal-700 dark:text-teal-400 text-[11px] font-medium self-start sm:self-auto shrink-0">
-                    Configured
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div className="p-3.5 rounded-xl bg-yap-input-bg border border-yap-input-border space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-yap-text">Thread scheduling</span>
-                      <span className="font-mono text-[11px] text-teal-700 dark:text-teal-400 font-semibold">
-                        MMCSS &ldquo;Pro Audio&rdquo;
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-yap-text-muted">
-                      Dedicated <code className="font-mono text-yap-text">yap-audio-capture</code> multimedia thread for jitter-free frames.
-                    </p>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl bg-yap-input-bg border border-yap-input-border space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-yap-text">rtrb SPSC ring buffer</span>
-                      <span className="font-mono tabular-nums text-[11px] text-teal-700 dark:text-teal-400 font-semibold">
-                        4.0 s / 500 ms pre-roll
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-yap-text-muted">
-                      Zero-allocation single-producer, single-consumer stream (<span className="font-mono tabular-nums">4.0 s</span> capacity, <span className="font-mono tabular-nums">500 ms</span> default pre-roll).
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </section>
-          </div>
-        )}
-
-        {/* TAB 3: TRIGGERS & PROFILES */}
-        {activeTab === 'hotkeys' && (
-          <div className="space-y-4">
-            <section className="p-5 rounded-xl bg-yap-card border border-yap-border space-y-4">
-              <div className="space-y-1">
-                <h2 className="text-xs font-semibold text-yap-text">
-                  Activation hooks &amp; active profile
-                </h2>
-                <p className="text-[11px] text-yap-text-muted leading-relaxed">
-                  Powered by <code className="font-mono text-yap-text">yap-hotkey</code> Windows low-level hook (<code className="font-mono text-yap-text">WH_KEYBOARD_LL</code>) with wait-free atomic ring queuing.
-                </p>
-              </div>
-
-              {/* Live Profile Summary */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                <div className="p-3 rounded-xl bg-yap-input-bg border border-yap-input-border space-y-1">
-                  <div className="text-[11px] text-yap-text-muted">Active hotkey</div>
-                  <div className="text-xs font-semibold text-yap-text truncate" title={context.settings.hotkey}>
-                    {context.settings.hotkey}
-                  </div>
-                </div>
-                <div className="p-3 rounded-xl bg-yap-input-bg border border-yap-input-border space-y-1">
-                  <div className="text-[11px] text-yap-text-muted">Dictation mode</div>
-                  <div className="text-xs font-semibold text-teal-700 dark:text-teal-400">
-                    {formatDictationMode(context.mode)}
-                  </div>
-                </div>
-                <div className="p-3 rounded-xl bg-yap-input-bg border border-yap-input-border space-y-1">
-                  <div className="text-[11px] text-yap-text-muted">Auto-paste</div>
-                  <div className="text-xs font-semibold text-yap-text">
-                    {context.settings.autoPaste ? 'Enabled (SendInput)' : 'Clipboard only'}
-                  </div>
-                </div>
-                <div className="p-3 rounded-xl bg-yap-input-bg border border-yap-input-border space-y-1">
-                  <div className="text-[11px] text-yap-text-muted">Zero retention</div>
-                  <div className="text-xs font-semibold text-yap-text">
-                    {context.settings.zeroRetention ? 'Enabled' : 'Disabled'}
-                  </div>
-                </div>
-              </div>
-
-              {/* Hook Mechanics Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div className="p-3.5 rounded-xl bg-yap-input-bg border border-yap-input-border space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-yap-text">
-                      Caps Lock push-to-talk
-                    </span>
-                    <kbd className={KBD_KEYCAP_CLASS}>Caps Lock</kbd>
-                  </div>
-                  <p className="text-[11px] text-yap-text-muted leading-relaxed">
-                    Intercepts <code className="font-mono text-yap-text">VK_CAPITAL</code> via{' '}
-                    <code className="font-mono text-yap-text">WH_KEYBOARD_LL</code>. Hold{' '}
-                    <span className="font-mono tabular-nums text-yap-text">&gt;= 250 ms</span> to dictate; a quick tap{' '}
-                    <span className="font-mono tabular-nums text-yap-text">&lt; 250 ms</span> toggles native Caps Lock.
-                  </p>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-yap-input-bg border border-yap-input-border space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-yap-text">
-                      Escape session cancel
-                    </span>
-                    <kbd className={KBD_KEYCAP_CLASS}>Esc</kbd>
-                  </div>
-                  <p className="text-[11px] text-yap-text-muted leading-relaxed">
-                    Press <kbd className={KBD_KEYCAP_CLASS}>Esc</kbd> while armed or recording to immediately abort capture without pasting. Suppressed at OS level during active capture.
-                  </p>
-                </div>
-              </div>
-            </section>
-          </div>
-        )}
-
-        {/* TAB 4: ENGINE TELEMETRY */}
+        {/* TAB 2: ENGINE TELEMETRY */}
         {activeTab === 'telemetry' && (
           <div className="space-y-4">
             <section className="p-5 rounded-xl bg-yap-card border border-yap-border space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-xs font-semibold text-yap-text">
-                    Engine performance metrics
-                  </h2>
-                  <p className="text-[11px] text-yap-text-muted">
-                    {telemetry.avgTotalMs !== null
-                      ? `Live averages computed across ${telemetry.measuredCount} timed dictation ${telemetry.measuredCount === 1 ? 'session' : 'sessions'}.`
-                      : 'No timed dictation sessions recorded yet. Target end-to-end SLA budget is < 150 ms.'}
-                  </p>
-                </div>
-                <span className="px-2.5 py-1 rounded-lg bg-teal-500/10 border border-teal-600/30 dark:border-teal-400/30 text-teal-700 dark:text-teal-400 text-[11px] font-mono tabular-nums self-start sm:self-auto">
-                  Target SLA &lt; 150 ms
-                </span>
+              <div>
+                <h2 className="text-xs font-semibold text-yap-text">
+                  Engine performance metrics
+                </h2>
+                <p className="text-[11px] text-yap-text-muted">
+                  {telemetry.avgTotalMs !== null
+                    ? `Live averages computed across ${telemetry.measuredCount} timed dictation ${telemetry.measuredCount === 1 ? 'session' : 'sessions'}.`
+                    : 'No timed dictation sessions recorded yet.'}
+                </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                <div className="p-3.5 rounded-xl bg-yap-input-bg border border-yap-input-border space-y-1">
-                  <div className="text-xs font-medium text-yap-text-muted">STT latency</div>
-                  <div className="text-lg font-bold text-teal-700 dark:text-teal-400 font-mono tabular-nums">
-                    {telemetry.avgSttMs !== null ? `${telemetry.avgSttMs} ms` : '—'}
-                  </div>
-                  <div className="text-[11px] text-yap-text-dim">Local whisper.cpp inference</div>
-                </div>
+                {telemetry.avgTotalMs !== null && (
+                  <>
+                    <div className="p-3.5 rounded-xl bg-yap-input-bg border border-yap-input-border space-y-1">
+                      <div className="text-xs font-medium text-yap-text-muted">STT latency</div>
+                      <div className="text-lg font-bold text-teal-700 dark:text-teal-400 font-mono tabular-nums">
+                        {telemetry.avgSttMs} ms
+                      </div>
+                      <div className="text-[11px] text-yap-text-dim">Local whisper.cpp inference</div>
+                    </div>
 
-                <div className="p-3.5 rounded-xl bg-yap-input-bg border border-yap-input-border space-y-1">
-                  <div className="text-xs font-medium text-yap-text-muted">Normalization</div>
-                  <div className="text-lg font-bold text-yap-text font-mono tabular-nums">
-                    {telemetry.avgNormMs !== null ? `${telemetry.avgNormMs} ms` : '—'}
-                  </div>
-                  <div className="text-[11px] text-yap-text-dim">Tier-1 regex &amp; dictionary</div>
-                </div>
+                    <div className="p-3.5 rounded-xl bg-yap-input-bg border border-yap-input-border space-y-1">
+                      <div className="text-xs font-medium text-yap-text-muted">Normalization</div>
+                      <div className="text-lg font-bold text-yap-text font-mono tabular-nums">
+                        {telemetry.avgNormMs} ms
+                      </div>
+                      <div className="text-[11px] text-yap-text-dim">Tier-1 regex &amp; dictionary</div>
+                    </div>
 
-                <div className="p-3.5 rounded-xl bg-yap-input-bg border border-yap-input-border space-y-1">
-                  <div className="text-xs font-medium text-yap-text-muted">Text injection</div>
-                  <div className="text-lg font-bold text-yap-text font-mono tabular-nums">
-                    {telemetry.avgInjectMs !== null ? `${telemetry.avgInjectMs} ms` : '—'}
-                  </div>
-                  <div className="text-[11px] text-yap-text-dim">Win32 SendInput dispatch</div>
-                </div>
+                    <div className="p-3.5 rounded-xl bg-yap-input-bg border border-yap-input-border space-y-1">
+                      <div className="text-xs font-medium text-yap-text-muted">Text injection</div>
+                      <div className="text-lg font-bold text-yap-text font-mono tabular-nums">
+                        {telemetry.avgInjectMs} ms
+                      </div>
+                      <div className="text-[11px] text-yap-text-dim">Win32 SendInput dispatch</div>
+                    </div>
 
-                <div className="p-3.5 rounded-xl bg-yap-input-bg border border-yap-input-border space-y-1">
-                  <div className="text-xs font-medium text-yap-text-muted">Total pipeline</div>
-                  <div className="text-lg font-bold text-teal-700 dark:text-teal-400 font-mono tabular-nums">
-                    {telemetry.avgTotalMs !== null ? `${telemetry.avgTotalMs} ms` : '—'}
-                  </div>
-                  <div className="text-[11px] text-yap-text-dim font-mono tabular-nums">
-                    Target SLA &lt; 150 ms
-                  </div>
-                </div>
+                    <div className="p-3.5 rounded-xl bg-yap-input-bg border border-yap-input-border space-y-1">
+                      <div className="text-xs font-medium text-yap-text-muted">Total pipeline</div>
+                      <div className="text-lg font-bold text-teal-700 dark:text-teal-400 font-mono tabular-nums">
+                        {telemetry.avgTotalMs} ms
+                      </div>
+                      <div className="text-[11px] text-yap-text-dim">Measured end-to-end</div>
+                    </div>
+                  </>
+                )}
 
-                <div className="p-3.5 rounded-xl bg-yap-input-bg border border-yap-input-border space-y-1">
-                  <div className="text-xs font-medium text-yap-text-muted">Memory footprint</div>
-                  <div className="text-lg font-bold text-yap-text font-mono tabular-nums">
-                    {telemetry.estimatedRamMb} MB
+                {context.memoryUsageMb !== null && context.memoryUsageMb !== undefined && (
+                  <div className="p-3.5 rounded-xl bg-yap-input-bg border border-yap-input-border space-y-1">
+                    <div className="text-xs font-medium text-yap-text-muted">Memory footprint</div>
+                    <div className="text-lg font-bold text-yap-text font-mono tabular-nums">
+                      {Math.round(context.memoryUsageMb)} MB
+                    </div>
+                    <div className="text-[11px] text-yap-text-dim">Process working set</div>
                   </div>
-                  <div className="text-[11px] text-yap-text-dim">Estimated active RAM</div>
-                </div>
+                )}
 
                 <div className="p-3.5 rounded-xl bg-yap-input-bg border border-yap-input-border space-y-1">
                   <div className="text-xs font-medium text-yap-text-muted">Session count</div>

@@ -311,6 +311,7 @@ export const TranscriptionList: React.FC<TranscriptionListProps> = ({
   history = [],
   stateMachine,
   theme: _theme,
+  hotkey,
 }) => {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -820,7 +821,7 @@ export const TranscriptionList: React.FC<TranscriptionListProps> = ({
               No dictations yet today
             </h3>
             <p className="text-xs text-yap-text-dim font-normal leading-relaxed">
-              Press and hold Caps Lock anywhere or click below to start dictating.
+              Press and hold {hotkeyLabel} anywhere or click below to start dictating.
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
@@ -831,14 +832,6 @@ export const TranscriptionList: React.FC<TranscriptionListProps> = ({
             >
               <Mic className="w-3.5 h-3.5 stroke-[2.2]" />
               <span>Start speaking</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleTestInjection}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-yap-card-hover hover:bg-yap-border border border-yap-border text-yap-text-muted hover:text-yap-text text-xs font-medium transition-colors cursor-pointer ${FOCUS_RING_CLASS}`}
-            >
-              <Sparkles className="w-3.5 h-3.5 stroke-[1.8]" />
-              <span>Test direct injection</span>
             </button>
           </div>
         </div>

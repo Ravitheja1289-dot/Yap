@@ -1,6 +1,6 @@
 [package]
 name = "yap-app"
-version = "0.1.0"
+version = "0.1.1"
 description = "Yap Desktop Application Shell"
 edition = "2021"
 

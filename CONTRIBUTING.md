@@ -1,78 +1,87 @@
 # Contributing to Yap
 
-Thank you for your interest in contributing to **Yap**! Yap is an open-source, local-first ambient voice dictation application designed for low-latency desktop typing on Windows.
+Thanks for taking the time to contribute to **Yap**! Whether you're reporting a bug, suggesting an improvement, improving documentation, or opening a pull request, your help is genuinely appreciated.
 
-## Code of Conduct
+---
 
-We are committed to providing an open, welcoming, and harassment-free environment for everyone. Please be respectful and constructive in all discussions, issues, and code reviews.
+## Ways to Contribute
 
-## Getting Started
+- **Report Bugs:** Open an issue with your Windows version, Yap version, steps to reproduce, and any error message you saw.
+- **Suggest Features:** Share the problem you're trying to solve and how you'd expect it to behave.
+- **Improve Docs & UI:** Clearer copy, accessibility polish, and UX fixes are always welcome.
+- **Submit Code:** Fix bugs, optimize performance, or add new capabilities via a Pull Request.
 
-### Prerequisites
+---
 
-* **Rust**: `1.80.0` or higher (`rustup default stable`)
-* **Node.js**: `18.0.0` or higher (`node -v`)
-* **OS**: Windows 10 or Windows 11 (64-bit)
+## Local Development Setup
 
-### Repository Setup
+### Prerequisites (Windows 10 / 11, 64-bit)
 
-1. Fork and clone the repository:
-   ```bash
-   git clone https://github.com/your-username/Yap.git
+1. **Node.js 20+** — [nodejs.org](https://nodejs.org)
+2. **Rust (stable)** — [rustup.rs](https://rustup.rs)
+3. **Visual Studio 2022 Build Tools** — *Desktop development with C++* workload
+4. **LLVM (`libclang.dll`)** — needed by `whisper-rs-sys`:
+   ```powershell
+   winget install LLVM.LLVM
+   ```
+
+### Getting the Code Running
+
+1. **Fork and clone** the repository:
+   ```powershell
+   git clone https://github.com/Ravitheja1289-dot/Yap.git
    cd Yap
    ```
 
-2. Install UI dependencies:
-   ```bash
-   cd ui
-   npm install
-   cd ..
+2. **Install UI dependencies:**
+   ```powershell
+   npm --prefix ui install
    ```
 
-3. Run verification tests:
-   ```bash
-   cargo test --workspace
-   ```
-
-4. Launch development environment:
-   * **Browser Preview (Fast UI iteration)**:
-     ```bash
-     npm run dev
-     ```
-   * **Desktop App (Tauri dev mode with global hooks)**:
-     ```bash
+3. **Run Yap locally:**
+   - **Full desktop app (recommended):**
+     ```powershell
      npm run tauri:dev
      ```
-   * **Production Build**:
-     ```bash
-     npm run tauri:build
+   - **Frontend-only browser preview (fast UI iteration):**
+     ```powershell
+     npm run dev
      ```
 
-## Architectural Guidelines
+---
 
-When contributing code, please follow these principles:
+## Where Things Live
 
-1. **Straight-Line Workflow**:
-   Audio -> Speech-to-Text -> Tier 1 Normalizer -> Active Context -> Win32 SendInput.
-   Avoid adding detached mock abstractions or unnecessary inter-process boundaries.
-2. **Zero-Allocation Audio Loops**:
-   Audio buffer callbacks run at high priority. Do not perform heap allocations, locks, or blocking system calls on the audio capture thread.
-3. **Non-Activating Window Styles**:
-   Any overlay window must use `WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW` and `SW_SHOWNA` to prevent stealing focus from active foreground applications.
-4. **Direct Unicode Injection**:
-   Text injection must use Win32 `SendInput` with `KEYEVENTF_UNICODE`. Never overwrite or corrupt the user's system clipboard without explicit consent.
-5. **No External Cloud Dependencies**:
-   Yap is 100% private and runs on-device. Features should never transmit user speech or typed text to external cloud servers.
+```text
+Yap/
+├── ui/          # React + TypeScript + Tailwind UI (HUD pill, Studio, Settings, Hub)
+├── src-tauri/   # Tauri desktop shell, commands, model downloads, SQLite storage, OTA updater
+├── crates/      # Focused Rust crates (audio, context, hotkey, injector, postprocess, core)
+└── docs/        # Extended technical documentation
+```
 
-## Submitting Pull Requests
+---
 
-1. Create a feature branch:
-   ```bash
-   git checkout -b feature/my-enhancement
+## Pull Request Workflow
+
+1. **Create a branch** from `main`:
+   ```powershell
+   git checkout -b fix/short-description
    ```
-2. Commit your changes with clear, descriptive commit messages.
-3. Verify all tests pass before opening a PR:
-   ```bash
-   npm test
+2. **Keep changes focused** — smaller, single-purpose PRs are much easier to review and merge quickly.
+3. **Verify before pushing:**
+   ```powershell
+   npm --prefix ui run build
+   cargo fmt --check
+   cargo test --workspace
    ```
-4. Open a Pull Request describing the motivation, implementation details, and screenshots if applicable.
+4. **Open a Pull Request** explaining:
+   - What changed and why
+   - How you tested it
+   - Screenshots or a short recording if your change affects the UI
+
+---
+
+## Community Guidelines
+
+Please be respectful, constructive, and welcoming in all issues, discussions, and code reviews.

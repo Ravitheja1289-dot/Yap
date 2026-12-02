@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -35,11 +35,6 @@ export interface OnboardingWizardProps {
 
 type HotkeyChoice = 'CapsLock' | 'CtrlSpace';
 
-const IDLE_BANDS: number[] = [0.08, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.08];
-
-const DEFAULT_PRACTICE_TRANSCRIPT =
-  'um hello team comma our next sprint sync is confirmed for tomorrow morning at 10:00 am period';
-
 const KBD_KEYCAP_CLASS =
   'inline-flex items-center px-2 py-0.5 rounded-md bg-yap-input-bg border border-yap-border border-b-2 text-[11px] font-mono font-medium text-yap-text';
 
@@ -73,30 +68,36 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }
   const [selectedModelId, setSelectedModelId] = useState<string>(
     () => hudStateMachine.getContext().activeModelId || 'large-v3-turbo-q5_0'
   );
-  const [isTestRecording, setIsTestRecording] = useState<boolean>(false);
-  const [practiceInput, setPracticeInput] = useState<string>(DEFAULT_PRACTICE_TRANSCRIPT);
-  const [playgroundOutput, setPlaygroundOutput] = useState<string>('');
-  const [mockFrequencyBands, setMockFrequencyBands] = useState<number[]>(IDLE_BANDS);
-
-  const practiceTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const waveformIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const clearPracticeTimers = () => {
-    if (practiceTimeoutRef.current) {
-      clearTimeout(practiceTimeoutRef.current);
-      practiceTimeoutRef.current = null;
-    }
-    if (waveformIntervalRef.current) {
-      clearInterval(waveformIntervalRef.current);
-      waveformIntervalRef.current = null;
-    }
-  };
+  const [detectedAudioDevices, setDetectedAudioDevices] = useState<string[]>([]);
+  const [isLoadingAudioDevices, setIsLoadingAudioDevices] = useState<boolean>(true);
+  const [audioDeviceError, setAudioDeviceError] = useState<string | null>(null);
 
   useEffect(() => {
     const unsubscribe = hudStateMachine.subscribe(setContext);
     return () => {
       unsubscribe();
-      clearPracticeTimers();
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    setIsLoadingAudioDevices(true);
+    setAudioDeviceError(null);
+    hudStateMachine
+      .getAudioDevices()
+      .then((devices) => {
+        if (!active) return;
+        setDetectedAudioDevices(Array.isArray(devices) ? devices : []);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setAudioDeviceError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (active) setIsLoadingAudioDevices(false);
+      });
+    return () => {
+      active = false;
     };
   }, []);
 
@@ -124,41 +125,11 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }
     });
   };
 
-  const runPracticeRecording = () => {
-    clearPracticeTimers();
-    const sourceText = practiceInput.trim() || DEFAULT_PRACTICE_TRANSCRIPT;
+  const isPracticing = context.state === 'LISTENING';
+  const livePracticeText = context.finalText || context.transcriptionStream;
 
-    setIsTestRecording(true);
-    setMockFrequencyBands([0.32, 0.58, 0.88, 0.82, 0.94, 0.68, 0.42, 0.24]);
-
-    waveformIntervalRef.current = setInterval(() => {
-      setMockFrequencyBands([
-        0.22 + Math.random() * 0.35,
-        0.38 + Math.random() * 0.48,
-        0.52 + Math.random() * 0.44,
-        0.48 + Math.random() * 0.46,
-        0.54 + Math.random() * 0.42,
-        0.36 + Math.random() * 0.48,
-        0.26 + Math.random() * 0.38,
-        0.18 + Math.random() * 0.26,
-      ]);
-    }, 120);
-
-    practiceTimeoutRef.current = setTimeout(() => {
-      clearPracticeTimers();
-      setIsTestRecording(false);
-      setMockFrequencyBands(IDLE_BANDS);
-      const polished = hudStateMachine.normalizeSpokenText(sourceText, 'AUTO_POLISH');
-      setPlaygroundOutput(polished);
-    }, 1800);
-  };
-
-  const handleInstantCleanup = () => {
-    clearPracticeTimers();
-    setIsTestRecording(false);
-    setMockFrequencyBands(IDLE_BANDS);
-    const sourceText = practiceInput.trim() || DEFAULT_PRACTICE_TRANSCRIPT;
-    setPlaygroundOutput(hudStateMachine.normalizeSpokenText(sourceText, 'AUTO_POLISH'));
+  const handleTogglePractice = () => {
+    void hudStateMachine.toggleDictation();
   };
 
   const stepHeadingSuffix = `Step ${currentStep} of 6`;
@@ -209,27 +180,6 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }
             <p className="text-xs text-yap-text-muted leading-relaxed max-w-md mx-auto">
               Yap is an ambient, local-first voice dictation workspace. Hold your trigger key anywhere in Windows, speak naturally, and cleanly punctuated text flows directly to your cursor.
             </p>
-          </div>
-
-          <div className="grid grid-cols-3 gap-2.5 pt-1">
-            <div className="p-3 rounded-2xl bg-yap-input-bg border border-yap-input-border text-center">
-              <span className="text-teal-700 dark:text-teal-400 font-mono tabular-nums text-base font-bold">
-                100%
-              </span>
-              <p className="text-[11px] text-yap-text-muted mt-0.5">Local offline</p>
-            </div>
-            <div className="p-3 rounded-2xl bg-yap-input-bg border border-yap-input-border text-center">
-              <span className="text-yap-text font-mono tabular-nums text-base font-bold">
-                &lt; 150 ms
-              </span>
-              <p className="text-[11px] text-yap-text-muted mt-0.5">Target SLA</p>
-            </div>
-            <div className="p-3 rounded-2xl bg-yap-input-bg border border-yap-input-border text-center">
-              <span className="text-teal-700 dark:text-teal-400 font-mono tabular-nums text-base font-bold">
-                0
-              </span>
-              <p className="text-[11px] text-yap-text-muted mt-0.5">Cloud uploads</p>
-            </div>
           </div>
 
           <button
@@ -337,24 +287,61 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }
             </p>
           </div>
 
-          {/* Audio WASAPI verification */}
-          <div className="p-3.5 rounded-2xl bg-yap-input-bg border border-yap-input-border flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="p-2 rounded-xl bg-teal-500/10 border border-teal-600/30 dark:border-teal-400/30 text-teal-700 dark:text-teal-400 shrink-0">
-                <Mic className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-medium text-yap-text truncate">
-                  {context.settings.audioDevice || 'Default Communications Microphone'}
+          {/* Audio input device verification */}
+          <div className="p-3.5 rounded-2xl bg-yap-input-bg border border-yap-input-border space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="p-2 rounded-xl bg-teal-500/10 border border-teal-600/30 dark:border-teal-400/30 text-teal-700 dark:text-teal-400 shrink-0">
+                  <Mic className="w-4 h-4" />
                 </div>
-                <div className="text-[11px] text-yap-text-muted font-mono tabular-nums">
-                  16,000 Hz • 32-bit float mono • MMCSS Pro Audio
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-yap-text truncate">
+                    {context.settings.audioDevice || 'Default Mic (System Default)'}
+                  </div>
+                  <div className="text-[11px] text-yap-text-muted truncate">
+                    {isLoadingAudioDevices
+                      ? 'Detecting audio input devices...'
+                      : audioDeviceError
+                      ? audioDeviceError
+                      : detectedAudioDevices.length > 0
+                      ? `${detectedAudioDevices.length} input ${detectedAudioDevices.length === 1 ? 'device' : 'devices'} detected`
+                      : 'Using system default input device'}
+                  </div>
                 </div>
               </div>
+              {isLoadingAudioDevices ? (
+                <Loader2 className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 animate-spin shrink-0" />
+              ) : (
+                <span className="px-2 py-0.5 rounded-full bg-teal-500/10 border border-teal-600/30 dark:border-teal-400/30 text-teal-700 dark:text-teal-400 font-medium text-[11px] shrink-0 font-mono tabular-nums">
+                  {detectedAudioDevices.length > 0 ? `${detectedAudioDevices.length} found` : 'Default'}
+                </span>
+              )}
             </div>
-            <span className="px-2 py-0.5 rounded-full bg-teal-500/10 border border-teal-600/30 dark:border-teal-400/30 text-teal-700 dark:text-teal-400 font-medium text-[11px] shrink-0">
-              Ready
-            </span>
+
+            {detectedAudioDevices.length > 0 && (
+              <select
+                aria-label="Select audio input device"
+                value={context.settings.audioDevice}
+                onChange={(e) =>
+                  hudStateMachine.transition({
+                    type: 'UPDATE_SETTINGS',
+                    settings: { audioDevice: e.target.value },
+                  })
+                }
+                className="w-full h-8 px-2.5 rounded-xl bg-yap-card border border-yap-border text-xs text-yap-text focus:outline-none focus:border-teal-600/50 dark:focus:border-teal-400/50 cursor-pointer"
+              >
+                {!detectedAudioDevices.includes(context.settings.audioDevice) && (
+                  <option value={context.settings.audioDevice}>
+                    {context.settings.audioDevice}
+                  </option>
+                )}
+                {detectedAudioDevices.map((device) => (
+                  <option key={device} value={device}>
+                    {device}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           {/* Whisper Model Setup Card */}
@@ -590,7 +577,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }
           <div className="text-center space-y-1">
             <h2 className="text-xl font-bold text-yap-text">Interactive practice</h2>
             <p className="text-xs text-yap-text-muted">
-              Preview the acoustic waveform bay and Tier-1 spoken punctuation cleanup.
+              Test live microphone capture, waveform response, and speech transcription.
             </p>
           </div>
 
@@ -600,73 +587,61 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }
               <div className="flex items-center gap-2 text-[11px] font-mono text-zinc-400">
                 <span
                   className={`w-2 h-2 rounded-full ${
-                    isTestRecording ? 'bg-red-500 animate-pulse' : 'bg-teal-400'
+                    isPracticing ? 'bg-red-500 animate-pulse' : 'bg-teal-400'
                   }`}
                   aria-hidden="true"
                 />
                 <span>
-                  {isTestRecording ? 'Sampling acoustic waveform...' : 'Obsidian Acoustic Bay ready'}
+                  {isPracticing
+                    ? 'Listening to microphone...'
+                    : context.state === 'PROCESSING'
+                    ? 'Transcribing speech...'
+                    : 'Obsidian Acoustic Bay ready'}
                 </span>
               </div>
               <DynamicWaveformCanvas
-                isRecording={isTestRecording}
-                frequencyBands={mockFrequencyBands}
+                isRecording={isPracticing}
+                frequencyBands={context.frequencyBands}
                 width={220}
                 height={32}
-              />
-            </div>
-
-            {/* Editable sample phrase to test real Tier-1 normalizer */}
-            <div className="space-y-1.5">
-              <label
-                htmlFor="yap-onboarding-practice-input"
-                className="block text-[11px] font-medium text-yap-text-muted"
-              >
-                Sample spoken transcript (try editing words, fillers, or &ldquo;comma&rdquo; / &ldquo;period&rdquo;)
-              </label>
-              <textarea
-                id="yap-onboarding-practice-input"
-                rows={2}
-                value={practiceInput}
-                onChange={(e) => setPracticeInput(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-yap-card border border-yap-border text-xs text-yap-text placeholder:text-yap-text-dim focus:outline-none resize-none select-text"
               />
             </div>
 
             <div className="flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
-                onClick={runPracticeRecording}
-                disabled={isTestRecording}
-                className={`px-4 py-2 rounded-full text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
-                  isTestRecording
-                    ? 'bg-red-600 text-white animate-pulse cursor-wait'
+                onClick={handleTogglePractice}
+                disabled={context.state === 'PROCESSING' || context.state === 'PASTING'}
+                className={`px-4 py-2 rounded-full text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50 ${
+                  isPracticing
+                    ? 'bg-red-600 hover:bg-red-700 text-white animate-pulse'
                     : 'bg-teal-700 hover:bg-teal-800 dark:bg-teal-400 dark:hover:bg-teal-300 text-white dark:text-zinc-950'
                 }`}
               >
                 <Mic className="w-3.5 h-3.5" />
                 <span>
-                  {isTestRecording ? 'Simulating voice capture...' : 'Run sample voice cleanup'}
+                  {isPracticing ? 'Stop dictation test' : 'Start dictation test'}
                 </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleInstantCleanup}
-                className="px-3.5 py-2 rounded-full text-xs font-medium bg-yap-card hover:bg-yap-card-hover text-yap-text border border-yap-border transition-colors cursor-pointer"
-              >
-                Normalize text now
               </button>
             </div>
 
-            {/* Output Transcript */}
-            {playgroundOutput && (
+            {context.errorMessage && (
+              <div
+                role="alert"
+                className="p-2.5 rounded-xl bg-red-500/10 border border-red-600/30 dark:border-red-400/30 text-[11px] text-red-700 dark:text-red-400 text-center"
+              >
+                {context.errorMessage}
+              </div>
+            )}
+
+            {/* Live / Final Output Transcript */}
+            {livePracticeText && (
               <div className="p-3.5 rounded-xl bg-teal-500/10 border border-teal-600/30 dark:border-teal-400/30 text-left animate-fade-in space-y-1">
                 <div className="text-[11px] font-medium text-teal-700 dark:text-teal-400">
-                  Polished output
+                  {context.finalText ? 'Transcribed output' : 'Live transcript'}
                 </div>
                 <p className="text-xs text-yap-text leading-relaxed select-text">
-                  {playgroundOutput}
+                  {livePracticeText}
                 </p>
               </div>
             )}
@@ -676,9 +651,9 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }
             <button
               type="button"
               onClick={() => {
-                clearPracticeTimers();
-                setIsTestRecording(false);
-                setMockFrequencyBands(IDLE_BANDS);
+                if (isPracticing) {
+                  void hudStateMachine.toggleDictation();
+                }
                 setCurrentStep(3);
               }}
               className="px-4 py-3 rounded-2xl bg-yap-input-bg hover:bg-yap-card-hover border border-yap-input-border text-yap-text-muted hover:text-yap-text text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer"
@@ -689,9 +664,9 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }
             <button
               type="button"
               onClick={() => {
-                clearPracticeTimers();
-                setIsTestRecording(false);
-                setMockFrequencyBands(IDLE_BANDS);
+                if (isPracticing) {
+                  void hudStateMachine.toggleDictation();
+                }
                 setCurrentStep(5);
               }}
               className="flex-1 py-3 px-6 rounded-2xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-400 dark:hover:bg-teal-300 text-white dark:text-zinc-950 font-semibold text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
