@@ -406,13 +406,12 @@ impl ModelManager {
                 mgr.migrate_legacy_models_silently();
 
                 if mgr.is_any_model_installed() {
-                    // Find first installed model (prefer base.en or tiny.en)
-                    let installed_model = KNOWN_MODELS
-                        .iter()
-                        .find(|m| mgr.is_model_installed(m.id));
-
-                    if let Some(m) = installed_model {
-                        let _ = mgr.set_active_model(m.id);
+                    let current_active = mgr.active_model_id();
+                    if !mgr.is_model_installed(&current_active) {
+                        // Fall back to first installed model only if the configured active model isn't installed
+                        if let Some(m) = KNOWN_MODELS.iter().find(|m| mgr.is_model_installed(m.id)) {
+                            let _ = mgr.set_active_model(m.id);
+                        }
                     }
 
                     let active_id = mgr.active_model_id();
@@ -736,6 +735,39 @@ impl ModelManager {
         file.flush()
             .map_err(|e| format!("Failed to flush buffered bytes to disk: {e}"))?;
         drop(file);
+
+        // Verify downloaded byte count and GGML/GGUF magic header before replacing final file
+        if downloaded_bytes < 1024 || (total_bytes > 0 && downloaded_bytes != total_bytes) {
+            let _ = fs::remove_file(part_path);
+            return Err(format!(
+                "Incomplete model download: received {} of {} bytes",
+                downloaded_bytes, total_bytes
+            ));
+        }
+        {
+            use std::io::Read;
+            let mut f = fs::File::open(part_path).map_err(|e| {
+                let _ = fs::remove_file(part_path);
+                format!("Failed to verify downloaded model file: {e}")
+            })?;
+            let mut magic = [0u8; 4];
+            if f.read_exact(&mut magic).is_err() {
+                let _ = fs::remove_file(part_path);
+                return Err("Downloaded model file is truncated or unreadable".to_string());
+            }
+            let magic_le = u32::from_le_bytes(magic);
+            let is_valid_magic = matches!(
+                magic_le,
+                0x67676d6c | 0x67676d66 | 0x67676d74 | 0x46554747
+            ) || &magic == b"GGUF";
+            if !is_valid_magic {
+                let _ = fs::remove_file(part_path);
+                return Err(
+                    "Downloaded file has invalid GGML/GGUF header (corrupt or blocked mirror)"
+                        .to_string(),
+                );
+            }
+        }
 
         // Atomically replace destination binary
         if final_path.exists() {

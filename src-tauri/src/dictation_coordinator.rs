@@ -121,7 +121,7 @@ pub struct DictationCoordinator {
     state: Arc<Mutex<CoordinatorState>>,
     post_processor: Arc<RwLock<YapPostProcessor>>,
     post_processor_dict_version: Arc<AtomicU64>,
-    stt_engine: Arc<Mutex<SpeechToTextEngine>>,
+    stt_engine: Arc<RwLock<SpeechToTextEngine>>,
     hotkey_reload_tx: Arc<Mutex<Option<Sender<HotkeyMode>>>>,
     audio_cmd_tx: Arc<Mutex<Option<Sender<AudioServiceCmd>>>>,
     sound_effects_enabled: Arc<AtomicBool>,
@@ -163,7 +163,7 @@ impl DictationCoordinator {
             })),
             post_processor: Arc::new(RwLock::new(YapPostProcessor::new())),
             post_processor_dict_version: Arc::new(AtomicU64::new(0)),
-            stt_engine: Arc::new(Mutex::new(SpeechToTextEngine::new())),
+            stt_engine: Arc::new(RwLock::new(SpeechToTextEngine::new())),
             hotkey_reload_tx: Arc::new(Mutex::new(None)),
             audio_cmd_tx: Arc::new(Mutex::new(None)),
             sound_effects_enabled: Arc::new(AtomicBool::new(true)),
@@ -178,14 +178,17 @@ impl DictationCoordinator {
 
     /// Returns `true` if a Whisper GGML model is currently loaded in the STT engine.
     pub fn is_model_loaded(&self) -> bool {
-        self.stt_engine.lock().unwrap().is_model_loaded()
+        self.stt_engine
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_model_loaded()
     }
 
     /// Returns the loaded Whisper model filename or path, if loaded.
     pub fn loaded_model_name(&self) -> Option<String> {
         self.stt_engine
-            .lock()
-            .unwrap()
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
             .model_path()
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().to_string())
@@ -193,7 +196,10 @@ impl DictationCoordinator {
 
     /// Hot-reloads a Whisper GGML model from `path` into the STT engine.
     pub fn reload_model(&self, path: &std::path::Path) -> Result<(), String> {
-        let mut engine = self.stt_engine.lock().unwrap();
+        let mut engine = self
+            .stt_engine
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
         engine.load_model(path).map_err(|e| e.to_string())
     }
 
@@ -206,7 +212,11 @@ impl DictationCoordinator {
         if let Ok(mut s) = self.state.lock() {
             s.active_mode = mode;
         }
-        if let Ok(mut eng) = self.stt_engine.lock() {
+        {
+            let mut eng = self
+                .stt_engine
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
             eng.set_mode(mode);
             eng.set_energy_threshold((settings.silence_threshold as f32).clamp(0.0005, 0.25));
         }
@@ -249,6 +259,7 @@ impl DictationCoordinator {
         let app_preload = app.clone();
         std::thread::Builder::new()
             .name("yap-stt-preloader".into())
+            .stack_size(8 * 1024 * 1024)
             .spawn(move || {
                 if let Some(storage) =
                     app_preload.try_state::<crate::storage_manager::StorageManager>()
@@ -270,7 +281,9 @@ impl DictationCoordinator {
                 // Poll briefly until ModelManager::auto_initialize resolves/migrates local models
                 for _ in 0..10 {
                     if let Some((_id, model_path)) = resolve_active_model_path(&app_preload) {
-                        let mut engine = stt_preload.lock().unwrap();
+                        let mut engine = stt_preload
+                            .write()
+                            .unwrap_or_else(|e| e.into_inner());
                         if !engine.is_model_loaded() {
                             if let Err(e) = engine.load_model(&model_path) {
                                 eprintln!("[STT] Startup model preload failed: {e}");
@@ -376,7 +389,7 @@ impl DictationCoordinator {
     fn spawn_warm_audio_service(
         app: AppHandle,
         cmd_rx: Receiver<AudioServiceCmd>,
-        stt_engine: Arc<Mutex<SpeechToTextEngine>>,
+        stt_engine: Arc<RwLock<SpeechToTextEngine>>,
         initial_device: Option<String>,
     ) {
         std::thread::Builder::new()
@@ -533,15 +546,28 @@ impl DictationCoordinator {
 
                                 std::thread::Builder::new()
                                     .name("yap-stt-stream".into())
+                                    .stack_size(8 * 1024 * 1024)
                                     .spawn(move || {
-                                        let preview = if let Ok(eng) = stt_ref.try_lock() {
-                                            eng.transcribe_streaming_preview(
-                                                &tail_snapshot,
-                                                DEFAULT_SAMPLE_RATE,
-                                                6.0,
-                                                None,
-                                            )
-                                            .unwrap_or_default()
+                                        struct ResetGuard(Arc<AtomicBool>);
+                                        impl Drop for ResetGuard {
+                                            fn drop(&mut self) {
+                                                self.0.store(false, Ordering::Release);
+                                            }
+                                        }
+                                        let _guard = ResetGuard(in_flight_flag);
+
+                                        let preview = if let Ok(eng) = stt_ref.try_read() {
+                                            if eng.is_heavy_model() || !eng.is_model_loaded() {
+                                                String::new()
+                                            } else {
+                                                eng.transcribe_streaming_preview(
+                                                    &tail_snapshot,
+                                                    DEFAULT_SAMPLE_RATE,
+                                                    6.0,
+                                                    None,
+                                                )
+                                                .unwrap_or_default()
+                                            }
                                         } else {
                                             String::new()
                                         };
@@ -554,7 +580,6 @@ impl DictationCoordinator {
                                                 }),
                                             );
                                         }
-                                        in_flight_flag.store(false, Ordering::Release);
                                     })
                                     .ok();
                             }
@@ -844,6 +869,7 @@ impl DictationCoordinator {
 
                 std::thread::Builder::new()
                     .name("yap-stt-worker".into())
+                    .stack_size(8 * 1024 * 1024)
                     .spawn(move || {
                         let (samples_16k, audio_prep_ms) = if let Some(tx) = audio_tx_opt {
                             let (reply_tx, reply_rx) = crossbeam::channel::bounded(1);
@@ -895,18 +921,27 @@ impl DictationCoordinator {
                             .filter(|s| !s.is_empty());
 
                         let transcribe_result = {
-                            let mut engine = coordinator_ref.stt_engine.lock().unwrap();
-                            engine.set_mode(active_mode);
-                            if let Some((_, ref model_path)) = resolved_model {
-                                if engine.model_path() != Some(model_path.as_path()) {
-                                    if let Err(e) = engine.load_model(model_path) {
-                                        eprintln!(
-                                            "[STT] Failed to load model '{}': {e}",
-                                            model_path.display()
-                                        );
+                            {
+                                let mut engine = coordinator_ref
+                                    .stt_engine
+                                    .write()
+                                    .unwrap_or_else(|e| e.into_inner());
+                                engine.set_mode(active_mode);
+                                if let Some((_, ref model_path)) = resolved_model {
+                                    if engine.model_path() != Some(model_path.as_path()) {
+                                        if let Err(e) = engine.load_model(model_path) {
+                                            eprintln!(
+                                                "[STT] Failed to load model '{}': {e}",
+                                                model_path.display()
+                                            );
+                                        }
                                     }
                                 }
                             }
+                            let engine = coordinator_ref
+                                .stt_engine
+                                .read()
+                                .unwrap_or_else(|e| e.into_inner());
                             engine.transcribe(
                                 &samples_16k,
                                 DEFAULT_SAMPLE_RATE,
@@ -1338,10 +1373,13 @@ impl DictationCoordinator {
     /// Updates the active dictation mode.
     pub fn set_mode(&self, mode: DictationMode) {
         {
-            let mut s = self.state.lock().unwrap();
+            let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
             s.active_mode = mode;
         }
-        self.stt_engine.lock().unwrap().set_mode(mode);
+        self.stt_engine
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .set_mode(mode);
     }
 
     /// Returns whether the dictation coordinator is currently paused.

@@ -129,6 +129,49 @@ impl SpeechToTextEngine {
             )));
         }
 
+        let meta = std::fs::metadata(path).map_err(|e| {
+            SttError::InferenceError(format!(
+                "Failed to read Whisper model metadata '{}': {e}",
+                path.display()
+            ))
+        })?;
+        if meta.len() < 1024 {
+            return Err(SttError::InferenceError(format!(
+                "Whisper GGML model file '{}' is too small ({} bytes) or corrupted",
+                path.display(),
+                meta.len()
+            )));
+        }
+
+        {
+            use std::io::Read;
+            let mut file = std::fs::File::open(path).map_err(|e| {
+                SttError::InferenceError(format!(
+                    "Failed to open Whisper model '{}': {e}",
+                    path.display()
+                ))
+            })?;
+            let mut magic = [0u8; 4];
+            file.read_exact(&mut magic).map_err(|e| {
+                SttError::InferenceError(format!(
+                    "Failed to read Whisper model header '{}': {e}",
+                    path.display()
+                ))
+            })?;
+            let magic_le = u32::from_le_bytes(magic);
+            // Valid GGML/GGMF/GGJT/GGUF headers
+            let is_valid_magic = matches!(
+                magic_le,
+                0x67676d6c | 0x67676d66 | 0x67676d74 | 0x46554747
+            ) || &magic == b"GGUF";
+            if !is_valid_magic {
+                return Err(SttError::InferenceError(format!(
+                    "Invalid Whisper GGML/GGUF header in '{}' (corrupted or incomplete download)",
+                    path.display()
+                )));
+            }
+        }
+
         let path_str = path.to_str().ok_or_else(|| {
             SttError::InferenceError(format!(
                 "Model path contains invalid UTF-8: '{}'",
@@ -148,6 +191,16 @@ impl SpeechToTextEngine {
         self.context = Some(Arc::new(ctx));
         self.model_path = Some(path.to_path_buf());
         Ok(())
+    }
+
+    /// Returns `true` if the loaded model file is large (> 250 MB), where continuous
+    /// background streaming previews during recording would saturate CPU.
+    pub fn is_heavy_model(&self) -> bool {
+        self.model_path
+            .as_ref()
+            .and_then(|p| std::fs::metadata(p).ok())
+            .map(|m| m.len() > 250 * 1024 * 1024)
+            .unwrap_or(false)
     }
 
     /// Returns `true` if a Whisper GGML model is currently loaded and ready for inference.
@@ -806,5 +859,26 @@ mod tests {
             .transcribe_streaming_preview(&[0.0f32; 8000], 16000, 4.0, None)
             .expect("unloaded preview returns empty cleanly");
         assert!(preview.is_empty());
+    }
+
+    #[test]
+    fn test_load_model_rejects_corrupt_or_invalid_header() {
+        let mut engine = SpeechToTextEngine::new();
+        let temp_path = std::env::temp_dir().join("yap_test_corrupt_model.bin");
+        std::fs::write(&temp_path, vec![0x48u8; 2048]).unwrap();
+
+        let err = engine.load_model(&temp_path).unwrap_err();
+        let _ = std::fs::remove_file(&temp_path);
+
+        match err {
+            SttError::InferenceError(msg) => {
+                assert!(
+                    msg.contains("Invalid Whisper GGML/GGUF header"),
+                    "Unexpected error message: {msg}"
+                );
+            }
+            other => panic!("Expected SttError::InferenceError, got {other:?}"),
+        }
+        assert!(!engine.is_model_loaded());
     }
 }

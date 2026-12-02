@@ -98,7 +98,7 @@ pub fn set_active_model(
 ) -> Result<(), String> {
     state.set_active_model(&model_id)?;
     if let Ok(Some(path)) = state.get_active_model_path() {
-        let _ = coordinator.reload_model(&path);
+        coordinator.reload_model(&path)?;
     }
     Ok(())
 }
