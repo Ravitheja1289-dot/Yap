@@ -5886,7 +5886,7 @@ dependencies = [
 
 [[package]]
 name = "yap-app"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "crossbeam",
  "reqwest 0.12.28",
@@ -5911,7 +5911,7 @@ dependencies = [
 
 [[package]]
 name = "yap-audio"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "cpal",
  "crossbeam",
@@ -5925,7 +5925,7 @@ dependencies = [
 
 [[package]]
 name = "yap-context"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "crossbeam",
  "serde",
@@ -5952,7 +5952,7 @@ dependencies = [
 
 [[package]]
 name = "yap-hotkey"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "crossbeam",
  "thiserror 1.0.69",
@@ -5962,7 +5962,7 @@ dependencies = [
 
 [[package]]
 name = "yap-injector"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -5974,7 +5974,7 @@ dependencies = [
 
 [[package]]
 name = "yap-postprocess"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "regex",
  "serde",
