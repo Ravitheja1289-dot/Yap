@@ -6,10 +6,8 @@ import {
   Cpu,
   Download,
   Loader2,
-  Radio,
   RefreshCw,
   Shield,
-  Sliders,
   Sparkles,
   Trash2,
   X,
@@ -35,73 +33,13 @@ export interface YapHubWindowProps {
 /**
  * Navigation tabs available inside Yap Hub.
  */
-export type HubTab = 'models' | 'audio' | 'hotkeys' | 'telemetry';
-
-interface ModelHardwareProfile {
-  latencyProfile: string;
-  recommendedRam: string;
-}
-
-const MODEL_PROFILES: Record<string, ModelHardwareProfile> = {
-  'tiny.en': {
-    latencyProfile: '~45 ms (Ultra-fast)',
-    recommendedRam: '512 MB',
-  },
-  'base.en': {
-    latencyProfile: '~75 ms (Balanced)',
-    recommendedRam: '1 GB',
-  },
-  'small.en': {
-    latencyProfile: '~140 ms (High-precision)',
-    recommendedRam: '2 GB',
-  },
-  'large-v3-turbo-q5_0': {
-    latencyProfile: '~160 ms (Best accuracy & accents)',
-    recommendedRam: '2.5 GB',
-  },
-  'medium.en': {
-    latencyProfile: '~280 ms (Studio English)',
-    recommendedRam: '3.5 GB',
-  },
-};
-
-const DEFAULT_MODEL_PROFILE: ModelHardwareProfile = {
-  latencyProfile: '~75 ms (Balanced)',
-  recommendedRam: '1 GB',
-};
-
-const KBD_KEYCAP_CLASS =
-  'inline-flex items-center px-2 py-0.5 rounded-md bg-yap-input-bg border border-yap-border border-b-2 text-[11px] font-mono font-medium text-yap-text tabular-nums';
-
-/**
- * Resolves latency and recommended RAM characteristics for a Whisper model identifier.
- */
-function getModelProfile(modelId: string): ModelHardwareProfile {
-  return MODEL_PROFILES[modelId] ?? DEFAULT_MODEL_PROFILE;
-}
+export type HubTab = 'models' | 'telemetry';
 
 /**
  * Strips redundant tier annotations from catalog names for clean card headings.
  */
 function formatShortModelName(name: string): string {
   return name.split('•')[0].replace(/\[Recommended\]/gi, '').trim();
-}
-
-/**
- * Formats dictation mode identifiers into crisp sentence-case labels.
- */
-function formatDictationMode(mode: HudContext['mode']): string {
-  switch (mode) {
-    case 'AUTO_POLISH':
-      return 'Auto Polish';
-    case 'CODE':
-      return 'Code';
-    case 'FORMAL':
-      return 'Formal';
-    case 'RAW':
-    default:
-      return 'Raw';
-  }
 }
 
 /**
@@ -194,7 +132,6 @@ export const YapHubWindow: React.FC<YapHubWindowProps> = ({
     );
 
     const hasMeasuredLatency = sessionCount > 0 && measuredCount > 0;
-    const activeSizeMb = activeModel?.size_mb ?? 148;
 
     return {
       sessionCount,
@@ -203,9 +140,8 @@ export const YapHubWindow: React.FC<YapHubWindowProps> = ({
       avgNormMs: hasMeasuredLatency ? Math.round(totals.normMs / measuredCount) : null,
       avgInjectMs: hasMeasuredLatency ? Math.round(totals.injectMs / measuredCount) : null,
       avgTotalMs: hasMeasuredLatency ? Math.round(totals.totalMs / measuredCount) : null,
-      estimatedRamMb: activeSizeMb + 65,
     };
-  }, [context.history, activeModel?.size_mb]);
+  }, [context.history]);
 
   const handleRefresh = async () => {
     if (refreshTimerRef.current) {
@@ -241,7 +177,6 @@ export const YapHubWindow: React.FC<YapHubWindowProps> = ({
     setConfirmDeleteId(null);
   };
 
-  const activeProfile = getModelProfile(activeModel?.id ?? 'large-v3-turbo-q5_0');
   const downloadPercent = modelDownloadProgress
     ? Math.max(0, Math.min(100, modelDownloadProgress.percent))
     : 0;
@@ -263,16 +198,6 @@ export const YapHubWindow: React.FC<YapHubWindowProps> = ({
       label: 'Speech Models',
       icon: Cpu,
       badge: `${installedModelsCount}/${models.length}`,
-    },
-    {
-      id: 'audio',
-      label: 'Audio & WASAPI',
-      icon: Radio,
-    },
-    {
-      id: 'hotkeys',
-      label: 'Triggers & Profiles',
-      icon: Sliders,
     },
     {
       id: 'telemetry',
@@ -304,7 +229,7 @@ export const YapHubWindow: React.FC<YapHubWindowProps> = ({
               </span>
             </div>
             <p className="text-[11px] text-yap-text-muted truncate">
-              Manage local Whisper models, WASAPI capture pipelines, trigger hooks, and runtime telemetry.
+              Manage local Whisper models and runtime telemetry.
             </p>
           </div>
         </div>
@@ -486,15 +411,13 @@ export const YapHubWindow: React.FC<YapHubWindowProps> = ({
                   </div>
 
                   <h2 className="text-sm font-semibold text-yap-text truncate">
-                    {activeModel?.name ?? 'Whisper Base (English)'}
+                    {activeModel?.name ?? activeModelId}
                   </h2>
 
                   <div className="text-[11px] text-yap-text-muted flex items-center flex-wrap gap-x-3 gap-y-1 font-mono tabular-nums">
-                    <span>Disk: {activeModel?.size_mb ?? 148} MB</span>
+                    <span>Disk: {activeModel ? `${activeModel.size_mb} MB` : '—'}</span>
                     <span aria-hidden="true">•</span>
-                    <span>RAM: {activeProfile.recommendedRam}</span>
-                    <span aria-hidden="true">•</span>
-                    <span className="text-yap-text">{activeModel?.filename ?? 'ggml-large-v3-turbo-q5_0.bin'}</span>
+                    <span className="text-yap-text">{activeModel?.filename ?? '—'}</span>
                   </div>
                 </div>
               </div>
@@ -537,7 +460,6 @@ export const YapHubWindow: React.FC<YapHubWindowProps> = ({
                     isDownloadingModel,
                     modelDownloadProgress
                   );
-                  const profile = getModelProfile(model.id);
                   const isOnlyInstalledActive =
                     isCurrentActive && installedModelsCount <= 1;
 
@@ -583,7 +505,7 @@ export const YapHubWindow: React.FC<YapHubWindowProps> = ({
                           )}
                         </div>
 
-                        {/* Model Hardware & Latency Specs */}
+                        {/* Model Disk & Status Specs */}
                         <div className="space-y-1.5 pt-1 text-[11px] text-yap-text-muted">
                           <div className="flex items-center justify-between gap-2">
                             <span>Disk size</span>
@@ -592,15 +514,9 @@ export const YapHubWindow: React.FC<YapHubWindowProps> = ({
                             </span>
                           </div>
                           <div className="flex items-center justify-between gap-2">
-                            <span>Latency profile</span>
-                            <span className="font-mono tabular-nums text-yap-text font-medium">
-                              {profile.latencyProfile}
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between gap-2">
-                            <span>Recommended RAM</span>
-                            <span className="font-mono tabular-nums text-yap-text font-medium">
-                              {profile.recommendedRam}
+                            <span>Model ID</span>
+                            <span className="font-mono text-yap-text font-medium truncate">
+                              {model.id}
                             </span>
                           </div>
                         </div>

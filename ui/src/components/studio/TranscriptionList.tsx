@@ -10,7 +10,6 @@ import {
   Trash2,
   Check,
   Mic,
-  Sparkles,
   RotateCcw,
   X,
 } from 'lucide-react';
@@ -31,7 +30,15 @@ export interface TranscriptionListProps {
   stateMachine?: HudStateMachine;
   /** Optional active theme hint ('dark' | 'light'). Theme tokens resolve automatically via CSS variables. */
   theme?: 'dark' | 'light';
+  /** Configured dictation hotkey string from settings. */
+  hotkey?: string;
 }
+
+const extractHotkeyName = (hotkey?: string): string => {
+  if (!hotkey) return 'Caps Lock';
+  const cleaned = hotkey.replace(/\s*\(.*?\)\s*$/g, '').trim();
+  return cleaned || 'Caps Lock';
+};
 
 interface DisplayItem {
   id: string;
@@ -565,6 +572,16 @@ export const TranscriptionList: React.FC<TranscriptionListProps> = ({
       }
 
       const spokenText = text.trim();
+      const hasSpeechApi =
+        spokenText.length > 0 &&
+        typeof window !== 'undefined' &&
+        'speechSynthesis' in window &&
+        typeof SpeechSynthesisUtterance !== 'undefined';
+
+      if (!hasSpeechApi) {
+        return;
+      }
+
       setPlayingId(id);
 
       const finishPlayback = () => {
@@ -576,31 +593,19 @@ export const TranscriptionList: React.FC<TranscriptionListProps> = ({
         setPlayingId((curr) => (curr === id ? null : curr));
       };
 
-      const hasSpeechApi =
-        spokenText.length > 0 &&
-        typeof window !== 'undefined' &&
-        'speechSynthesis' in window &&
-        typeof SpeechSynthesisUtterance !== 'undefined';
+      try {
+        const utterance = new SpeechSynthesisUtterance(spokenText);
+        utteranceRef.current = utterance;
+        utterance.onend = finishPlayback;
+        utterance.onerror = finishPlayback;
+        window.speechSynthesis.speak(utterance);
 
-      if (hasSpeechApi) {
-        try {
-          const utterance = new SpeechSynthesisUtterance(spokenText);
-          utteranceRef.current = utterance;
-          utterance.onend = finishPlayback;
-          utterance.onerror = finishPlayback;
-          window.speechSynthesis.speak(utterance);
-
-          // Safety timer in case WebView2 / browser speechSynthesis stalls without firing onend
-          const safetyMs = Math.max(4000, Math.min(45000, spokenText.length * 110 + 3000));
-          playTimerRef.current = setTimeout(finishPlayback, safetyMs);
-          return;
-        } catch {
-          // Fall through to simulated fallback timer
-        }
+        // Safety timer in case WebView2 / browser speechSynthesis stalls without firing onend
+        const safetyMs = Math.max(4000, Math.min(45000, spokenText.length * 110 + 3000));
+        playTimerRef.current = setTimeout(finishPlayback, safetyMs);
+      } catch {
+        finishPlayback();
       }
-
-      const fallbackMs = Math.max(1500, Math.min(6000, spokenText.length * 55));
-      playTimerRef.current = setTimeout(finishPlayback, fallbackMs);
     },
     [playingId, stopSpeechPlayback]
   );
@@ -697,11 +702,7 @@ export const TranscriptionList: React.FC<TranscriptionListProps> = ({
     }
   }, [stateMachine]);
 
-  const handleTestInjection = useCallback(() => {
-    if (stateMachine) {
-      void stateMachine.injectDirectText('Testing Yap ambient voice dictation.');
-    }
-  }, [stateMachine]);
+  const hotkeyLabel = extractHotkeyName(hotkey ?? stateMachine?.getContext().settings?.hotkey);
 
   return (
     <div className="w-full bg-yap-card border border-yap-border rounded-2xl shadow-sm transition-colors relative">

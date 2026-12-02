@@ -43,8 +43,10 @@ We are committed to providing an open, welcoming, and harassment-free environmen
      ```bash
      npm run tauri:dev
      ```
-   * **Or use the 1-click launcher**:
-     Double click `run.bat` or execute `.\run.ps1`.
+   * **Production Build**:
+     ```bash
+     npm run tauri:build
+     ```
 
 ## Architectural Guidelines
 

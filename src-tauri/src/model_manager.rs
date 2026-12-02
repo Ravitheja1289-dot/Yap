@@ -761,7 +761,7 @@ mod tests {
 
     #[test]
     fn test_known_models_registry() {
-        assert_eq!(KNOWN_MODELS.len(), 3);
+        assert_eq!(KNOWN_MODELS.len(), 5);
         let tiny = KNOWN_MODELS.iter().find(|m| m.id == "tiny.en").unwrap();
         assert_eq!(tiny.filename, "ggml-tiny.en.bin");
         assert_eq!(tiny.expected_size, 77_691_544);
@@ -772,6 +772,12 @@ mod tests {
 
         let small = KNOWN_MODELS.iter().find(|m| m.id == "small.en").unwrap();
         assert_eq!(small.filename, "ggml-small.en.bin");
+
+        let turbo = KNOWN_MODELS.iter().find(|m| m.id == "large-v3-turbo-q5_0").unwrap();
+        assert_eq!(turbo.filename, "ggml-large-v3-turbo-q5_0.bin");
+
+        let medium = KNOWN_MODELS.iter().find(|m| m.id == "medium.en").unwrap();
+        assert_eq!(medium.filename, "ggml-medium.en.bin");
     }
 
     #[test]

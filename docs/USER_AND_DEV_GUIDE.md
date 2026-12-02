@@ -56,8 +56,8 @@ flowchart TD
 - **HUD Click & Custom Hotkey:** Click the microphone icon on the Floating HUD Widget or pick `Right Alt`, `Right Ctrl`, or `Ctrl + Space (Toggle)` in Settings (applied live without restarting Yap).
 - **Spoken Enter Execution:** End a phrase with `"press enter"` to inject the dictated text and dispatch `Enter` automatically in chat or terminal windows.
 
-### 2.4 Developer Toolchain Auto-Configuration on Windows
-When building or running `cargo test --workspace` from source on Windows, `whisper-rs-sys` requires `LIBCLANG_PATH`, `CMAKE_GENERATOR="Visual Studio 17 2022"`, and forward-slash DOS 8.3 short paths in `BINDGEN_EXTRA_CLANG_ARGS` for MSVC and Windows SDK headers. Both `.\run.ps1` and `test.bat` automatically discover Python `libclang.dll` and MSVC/Windows SDK include directories when those variables are unset. Use `.\run.ps1 -Mode test` or `test.bat` for full Rust + TypeScript (`tsc && vite build`) + voice pipeline (`npm --prefix ui test` via `jiti`) verification.
+### 2.4 Developer Toolchain Configuration on Windows
+When building or running `cargo test --workspace` from source on Windows, `whisper-rs-sys` requires `LIBCLANG_PATH` (pointing to LLVM/libclang) and Visual Studio C++ Build Tools (`CMAKE_GENERATOR="Visual Studio 17 2022"`). Use `cargo test --workspace` and `npm --prefix ui run build` (or `npm test`) for full Rust + TypeScript (`tsc && vite build`) verification.
 
 ---
 
@@ -164,29 +164,28 @@ To run the full Tauri desktop application connecting the native Rust host to the
 
 ```powershell
 # From project root:
-cd ui
-npm run tauri dev
+npm run tauri:dev
 ```
 
 This compiles `src-tauri` with the native Windows keyboard hook, WASAPI audio capture, and window management, launching both the Main Studio and the Floating HUD.
 
 ---
 
-### 5.4 Automated Test Suite & Benchmark Runner
-Yap includes comprehensive test suites and automated benchmark runners for verifying pipeline latency and correctness:
+### 5.4 Automated Test Suite & Verification
+Yap includes test suites and build checks for verifying pipeline correctness:
 
 ```powershell
-# 1. Run All Rust Unit Tests (12 Subsystem Tests in yap-core):
+# 1. Run All Rust Unit Tests:
 cargo test --workspace
 
 # 2. Run Rust Compilation and Verification Checks:
 cargo check --workspace
 
-# 3. Build Desktop Application Binary:
-cargo build --manifest-path src-tauri/Cargo.toml
+# 3. Build Frontend Assets (TypeScript + Vite):
+npm --prefix ui run build
 
-# 4. Run Empirical Normalizer & Benchmark Suite (Python runner):
-python scratch/run_benchmarks.py
+# 4. Build Desktop Application Binary:
+cargo build --manifest-path src-tauri/Cargo.toml
 ```
 
 ---
@@ -195,10 +194,8 @@ python scratch/run_benchmarks.py
 To build an optimized, production-ready release binary and Windows installers (NSIS `.exe` and `.msi`):
 
 ```powershell
-# Using the 1-click launcher (recommended; checks Node.js, Rust, and MSVC Build Tools):
-.\run.ps1 -Mode build
-# or:
-run.bat --build
+# From project root:
+npm run tauri:build
 ```
 
 The resulting binaries are located in:

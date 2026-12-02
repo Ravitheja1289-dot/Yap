@@ -107,10 +107,8 @@ export class HudStateMachine {
   private listeners: Array<(context: HudContext) => void> = [];
   private audioFrameCallbacks: Set<AudioFrameCallback> = new Set();
   private unlistenFns: IpcUnlistenFn[] = [];
-  private mockIntervalId: ReturnType<typeof setInterval> | null = null;
   private isTauriConnected: boolean = false;
   private durationIntervalId: ReturnType<typeof setInterval> | null = null;
-  private downloadSimTimer: ReturnType<typeof setInterval> | null = null;
   private resetTimerId: ReturnType<typeof setTimeout> | null = null;
   private readonly fallbackBandBuffer: number[] = [0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08];
 
@@ -676,7 +674,7 @@ export class HudStateMachine {
         if (!bands) {
           // Populate scratch buffer in-place to avoid allocating new arrays at 40-120Hz
           for (let i = 0; i < 8; i++) {
-            const val = rms * FALLBACK_BAND_FACTORS[i] * (0.85 + Math.random() * 0.3);
+            const val = rms * FALLBACK_BAND_FACTORS[i];
             this.fallbackBandBuffer[i] = val > 1.0 ? 1.0 : val < 0.08 ? 0.08 : val;
           }
           bands = this.fallbackBandBuffer;
@@ -1163,7 +1161,10 @@ export class HudStateMachine {
   public async performInjection(text: string, targetApp = 'Active Window'): Promise<boolean> {
     this.transition({ type: 'START_PASTING', text, targetApp });
 
+    const injectStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const success = await this.tauriIpc.injectText(text);
+    const injectEnd = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const injectionMs = Math.max(0, Math.round(injectEnd - injectStart));
 
     const historyItem: TranscriptionHistoryItem = {
       id: `yap-hist-${Date.now()}`,
@@ -1173,11 +1174,11 @@ export class HudStateMachine {
       polishedText: text,
       mode: this.currentContext.mode,
       latency: {
-        audioMs: 12,
-        sttMs: 65,
-        normalizationMs: 28,
-        injectionMs: 4,
-        totalMs: 109,
+        audioMs: 0,
+        sttMs: 0,
+        normalizationMs: 0,
+        injectionMs,
+        totalMs: injectionMs,
       },
     };
 
@@ -1294,12 +1295,15 @@ export class HudStateMachine {
       // Ignore
     }
 
+    const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const sttStart = nowMs();
     let rawText = '';
     try {
       rawText = (await this.speechRecognizer.stop()).trim();
     } catch {
       rawText = this.speechRecognizer.getTranscript().trim();
     }
+    const sttMs = Math.max(0, Math.round(nowMs() - sttStart));
 
     // 3. Transition to PROCESSING state
     this.transition({ type: 'START_PROCESSING' });
@@ -1312,14 +1316,19 @@ export class HudStateMachine {
     }
 
     // 4. Apply Tier 1 Normalization
+    const normStart = nowMs();
     const polishedText = this.normalizeSpokenText(rawText, this.currentContext.mode);
+    const normalizationMs = Math.max(0, Math.round(nowMs() - normStart));
     const targetApp = this.currentContext.targetApp || 'Active Window';
 
     // 5. Transition to PASTING state & inject text into active window
     this.transition({ type: 'START_PASTING', text: polishedText, targetApp });
 
     // Injection via ITauriIpc
+    const injectStart = nowMs();
     await this.tauriIpc.injectText(polishedText);
+    const injectionMs = Math.max(0, Math.round(nowMs() - injectStart));
+    const totalMs = sttMs + normalizationMs + injectionMs;
 
     // 6. Record History Item & Transition to SUCCESS
     const historyItem: TranscriptionHistoryItem = {
@@ -1330,11 +1339,11 @@ export class HudStateMachine {
       polishedText,
       mode: this.currentContext.mode,
       latency: {
-        audioMs: 14,
-        sttMs: 58,
-        normalizationMs: 18,
-        injectionMs: 4,
-        totalMs: 94,
+        audioMs: 0,
+        sttMs,
+        normalizationMs,
+        injectionMs,
+        totalMs,
       },
     };
 
@@ -1417,20 +1426,6 @@ export class HudStateMachine {
       }
     }
 
-    const dict = [
-      ['yap', 'Yap'],
-      ['nextjs', 'Next.js'],
-      ['next js', 'Next.js'],
-      ['typescript', 'TypeScript'],
-      ['javascript', 'JavaScript'],
-      ['rust', 'Rust'],
-      ['tauri', 'Tauri'],
-    ];
-    for (const [find, rep] of dict) {
-      const reg = new RegExp(`\\b${find}\\b`, 'gi');
-      text = text.replace(reg, rep);
-    }
-
     // 5. Clean up multiple spaces & whitespace
     text = text.replace(/[ \t]+/g, ' ').trim();
 
@@ -1485,13 +1480,21 @@ export class HudStateMachine {
   }
 
   /**
-   * Starts downloading a whisper model, with smooth progress simulation in browser dev.
+   * Starts downloading a whisper model via the native Tauri backend.
    */
   public async startModelDownload(modelId: string = 'large-v3-turbo-q5_0'): Promise<void> {
     const targetModel =
       this.currentContext.models.find((m) => m.id === modelId) ||
       DEFAULT_MODELS.find((m) => m.id === modelId) ||
       DEFAULT_MODELS[0];
+
+    if (!this.tauriIpc.isAvailable()) {
+      this.transition({
+        type: 'MODEL_DOWNLOAD_ERROR',
+        error: 'Model download requires the desktop app runtime.',
+      });
+      return;
+    }
 
     this.transition({
       type: 'MODEL_DOWNLOAD_PROGRESS',
@@ -1504,28 +1507,21 @@ export class HudStateMachine {
       },
     });
 
-    if (this.tauriIpc.isAvailable()) {
-      try {
-        await this.tauriIpc.startModelDownload(modelId);
-        return;
-      } catch (err) {
-        console.warn('[HUD State Machine] startModelDownload invoke failed, running browser simulation:', err);
-      }
+    try {
+      await this.tauriIpc.startModelDownload(modelId);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.transition({
+        type: 'MODEL_DOWNLOAD_ERROR',
+        error: message || 'Failed to start model download.',
+      });
     }
-
-    // Smooth browser simulation fallback
-    this.runDownloadSimulation(targetModel);
   }
 
   /**
    * Cancels any active model download.
    */
   public async cancelModelDownload(): Promise<void> {
-    if (this.downloadSimTimer) {
-      clearInterval(this.downloadSimTimer);
-      this.downloadSimTimer = null;
-    }
-
     if (this.tauriIpc.isAvailable()) {
       try {
         await this.tauriIpc.cancelModelDownload();
@@ -1612,59 +1608,6 @@ export class HudStateMachine {
     this.transition({ type: 'CLEAR_HISTORY' });
   }
 
-  private runDownloadSimulation(targetModel: ModelInfo): void {
-    if (this.downloadSimTimer) {
-      clearInterval(this.downloadSimTimer);
-      this.downloadSimTimer = null;
-    }
-
-    const totalBytes = targetModel.size_mb * 1024 * 1024;
-    let downloadedBytes = 0;
-    const bytesPerStep = totalBytes / 30;
-
-    this.downloadSimTimer = setInterval(() => {
-      downloadedBytes += bytesPerStep * (0.85 + Math.random() * 0.35);
-
-      if (downloadedBytes >= totalBytes) {
-        downloadedBytes = totalBytes;
-        if (this.downloadSimTimer) {
-          clearInterval(this.downloadSimTimer);
-          this.downloadSimTimer = null;
-        }
-
-        this.transition({
-          type: 'MODEL_DOWNLOAD_PROGRESS',
-          progress: {
-            model_name: targetModel.name,
-            downloaded_bytes: totalBytes,
-            total_bytes: totalBytes,
-            percent: 100,
-            speed_mbps: 15.2,
-          },
-        });
-
-        setTimeout(() => {
-          this.transition({ type: 'MODEL_DOWNLOAD_COMPLETE', modelId: targetModel.id });
-        }, 400);
-        return;
-      }
-
-      const percent = Math.min(99, Math.round((downloadedBytes / totalBytes) * 100));
-      const speed = +(12.2 + Math.random() * 3.8).toFixed(1);
-
-      this.transition({
-        type: 'MODEL_DOWNLOAD_PROGRESS',
-        progress: {
-          model_name: targetModel.name,
-          downloaded_bytes: Math.round(downloadedBytes),
-          total_bytes: totalBytes,
-          percent,
-          speed_mbps: speed,
-        },
-      });
-    }, 120);
-  }
-
   private saveModelsToStorage(models: ModelInfo[], activeId: string): void {
     if (typeof window !== 'undefined' && window.localStorage) {
       try {
@@ -1682,14 +1625,6 @@ export class HudStateMachine {
   public cleanup(): void {
     this.cancelLiveVoice();
     this.clearResetTimer();
-    if (this.mockIntervalId) {
-      clearInterval(this.mockIntervalId);
-      this.mockIntervalId = null;
-    }
-    if (this.downloadSimTimer) {
-      clearInterval(this.downloadSimTimer);
-      this.downloadSimTimer = null;
-    }
     for (const unlisten of this.unlistenFns) {
       try {
         unlisten();

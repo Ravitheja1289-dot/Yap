@@ -47,6 +47,12 @@ const formatTimer = (totalSeconds: number): string => {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 };
 
+const extractHotkeyName = (hotkey?: string): string => {
+  if (!hotkey) return 'Caps Lock';
+  const cleaned = hotkey.replace(/\s*\(.*?\)\s*/g, '').trim();
+  return cleaned || 'Caps Lock';
+};
+
 /**
  * FloatingHudPill - Minimalist Yap Floating HUD Widget.
  *
@@ -189,7 +195,10 @@ export const FloatingHudPill: React.FC<FloatingHudPillProps> = ({
     frequencyBands,
     isHandsFree,
     isCommandMode,
+    settings,
   } = context;
+
+  const hotkeyLabel = extractHotkeyName(settings?.hotkey);
 
   const cycleMode = () => {
     const nextIdx = (DICTATION_MODES.indexOf(mode) + 1) % DICTATION_MODES.length;
@@ -319,7 +328,7 @@ export const FloatingHudPill: React.FC<FloatingHudPillProps> = ({
               data-no-drag="true"
               style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
               className={`relative h-8 px-4 rounded-full bg-black hover:bg-zinc-900 border border-white/15 hover:border-[#2dd4bf]/50 flex items-center justify-center transition-all duration-200 cursor-pointer shadow-[0_4px_16px_rgba(0,0,0,0.75)] hover:scale-105 active:scale-95 group/mic shrink-0 ${FOCUS_RING}`}
-              title="Click to dictate (or hold Caps Lock)"
+              title={`Click to dictate (or hold ${hotkeyLabel})`}
               aria-label="Click to dictate"
             >
               <Mic className="w-4 h-4 text-white group-hover/mic:scale-110 transition-transform" />

@@ -258,6 +258,7 @@ export const YapStudio: React.FC<YapStudioProps> = ({
                     history={history}
                     stateMachine={stateMachine}
                     theme={theme}
+                    hotkey={settings?.hotkey}
                   />
                 </div>
 

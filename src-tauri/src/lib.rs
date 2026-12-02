@@ -21,8 +21,92 @@ use tauri::{Emitter, Manager};
 use tauri_plugin_autostart::ManagerExt as AutostartManagerExt;
 use tauri_plugin_updater::UpdaterExt;
 
+const SINGLE_INSTANCE_MUTEX_NAME: &str = "Local\\YapVoiceDictationSingleInstanceMutex";
+
+/// RAII guard holding the OS-level single-instance mutex for the lifetime of the app.
+#[cfg(target_os = "windows")]
+struct SingleInstanceGuard(windows::Win32::Foundation::HANDLE);
+
+#[cfg(target_os = "windows")]
+impl Drop for SingleInstanceGuard {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() {
+            unsafe {
+                let _ = windows::Win32::Foundation::CloseHandle(self.0);
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+struct SingleInstanceGuard;
+
+/// Attempts to acquire a named OS-level single-instance mutex.
+///
+/// Returns `Ok(guard)` if this is the primary instance, or `Err(())` if another
+/// instance of Yap already holds the mutex.
+#[cfg(target_os = "windows")]
+fn try_acquire_single_instance_guard(mutex_name: &str) -> Result<SingleInstanceGuard, ()> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
+    use windows::Win32::System::Threading::CreateMutexW;
+
+    let wide: Vec<u16> = mutex_name.encode_utf16().chain(std::iter::once(0)).collect();
+    let handle = unsafe { CreateMutexW(None, false, PCWSTR(wide.as_ptr())) };
+    match handle {
+        Ok(h) => {
+            if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+                unsafe {
+                    let _ = CloseHandle(h);
+                }
+                Err(())
+            } else {
+                Ok(SingleInstanceGuard(h))
+            }
+        }
+        Err(_) => Ok(SingleInstanceGuard(windows::Win32::Foundation::HANDLE::default())),
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn try_acquire_single_instance_guard(_mutex_name: &str) -> Result<SingleInstanceGuard, ()> {
+    Ok(SingleInstanceGuard)
+}
+
+/// Displays a native warning dialog when the user launches Yap while an instance is already running.
+#[cfg(target_os = "windows")]
+fn show_already_running_warning() {
+    use windows::core::w;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        MessageBoxW, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_TOPMOST,
+    };
+
+    unsafe {
+        MessageBoxW(
+            None,
+            w!("Yap is already running in the background (check your system tray or floating widget).\n\nThis new launch was stopped to prevent duplicate widgets."),
+            w!("Yap Already Running"),
+            MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND,
+        );
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn show_already_running_warning() {
+    eprintln!("[SingleInstance] Yap is already running; aborting duplicate launch.");
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let _instance_guard = match try_acquire_single_instance_guard(SINGLE_INSTANCE_MUTEX_NAME) {
+        Ok(guard) => guard,
+        Err(()) => {
+            eprintln!("[SingleInstance] Yap is already running; showing warning and exiting.");
+            show_already_running_warning();
+            return;
+        }
+    };
+
     let storage_dir = StorageManager::resolve_storage_dir("Yap");
     let is_first_run =
         !storage_dir.join("yap.sqlite").exists() && !storage_dir.join("settings.json").exists();
@@ -184,4 +268,24 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running yap application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_single_instance_mutex_blocks_duplicate_until_dropped() {
+        let name = format!("Local\\YapSingleInstanceUnitTest_{}", std::process::id());
+        let first = try_acquire_single_instance_guard(&name);
+        assert!(first.is_ok(), "Primary instance must acquire mutex");
+
+        let second = try_acquire_single_instance_guard(&name);
+        assert!(second.is_err(), "Duplicate instance must be rejected while held");
+
+        drop(first);
+
+        let third = try_acquire_single_instance_guard(&name);
+        assert!(third.is_ok(), "Mutex must be re-acquirable after primary guard drops");
+    }
 }

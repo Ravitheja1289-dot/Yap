@@ -1,24 +1,20 @@
 import React from 'react';
 import {
   Mic,
-  FileText,
   BarChart2,
   Book,
   Code2,
   Sliders,
-  Edit3,
   Settings,
   Cpu,
 } from 'lucide-react';
 
 export type StudioTab =
   | 'dictation'
-  | 'notetaker'
   | 'insights'
   | 'dictionary'
   | 'snippets'
-  | 'style'
-  | 'scratchpad';
+  | 'style';
 
 export interface SidebarProps {
   activeTab: StudioTab;
@@ -39,12 +35,10 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { id: 'dictation', label: 'Dictation', icon: Mic },
-  { id: 'notetaker', label: 'Notetaker', icon: FileText },
   { id: 'insights', label: 'Insights', icon: BarChart2 },
   { id: 'dictionary', label: 'Dictionary', icon: Book },
   { id: 'snippets', label: 'Snippets', icon: Code2 },
   { id: 'style', label: 'Style', icon: Sliders },
-  { id: 'scratchpad', label: 'Scratchpad', icon: Edit3 },
 ];
 
 /**

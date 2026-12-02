@@ -79,8 +79,7 @@ The project is structured as a modular multi-crate workspace:
 │   ├── yap-context/          # Foreground window and application context detection
 │   ├── yap-hotkey/           # Global shortcuts and hotkey state machines
 │   ├── yap-injector/         # Win32 SendInput and clipboard text injection
-│   ├── yap-postprocess/      # Tier 1 regex engine, punctuation, and dictionary rules
-│   └── yap-vertical-slice/   # End-to-end integrated dictation pipeline
+│   └── yap-postprocess/      # Tier 1 regex engine, punctuation, and dictionary rules
 │
 ├── src-tauri/                 # Tauri v2 desktop shell
 │   ├── src/
@@ -98,15 +97,12 @@ The project is structured as a modular multi-crate workspace:
 │       ├── state/            # Reactive state machines and audio coordinators
 │       └── styles/           # Glassmorphism tokens and Tailwind styles
 │
-├── docs/                     # Comprehensive engineering documentation suite
-│   ├── ARCHITECTURE.md       # High-level architecture and concurrency models
-│   ├── API_REFERENCE.md      # Public APIs and IPC channel specifications
-│   ├── BENCHMARKS_AND_OPTIMIZATION.md # Latency metrics and performance analysis
-│   ├── STANDARDS_AND_RULES.md# Coding standards and design conventions
-│   └── USER_AND_DEV_GUIDE.md # Setup, testing, and troubleshooting workflows
-│
-├── run.bat                   # Interactive launcher for desktop app, dev mode, and builds
-└── test.bat                  # Automated workspace verification script
+└── docs/                     # Comprehensive engineering documentation suite
+    ├── ARCHITECTURE.md       # High-level architecture and concurrency models
+    ├── API_REFERENCE.md      # Public APIs and IPC channel specifications
+    ├── BENCHMARKS_AND_OPTIMIZATION.md # Latency metrics and performance analysis
+    ├── STANDARDS_AND_RULES.md# Coding standards and design conventions
+    └── USER_AND_DEV_GUIDE.md # Setup, testing, and troubleshooting workflows
 ```
 
 ---
@@ -120,26 +116,21 @@ The project is structured as a modular multi-crate workspace:
 - **Node.js 18+** ([nodejs.org](https://nodejs.org))
 - **Visual Studio Build Tools** (with C++ development workload)
 
-### 1-Click Launch
+### Development & Build Commands
 
-Simply run the interactive launcher script from the repository root (`run.bat` or `.\run.ps1` in PowerShell). Both scripts check for **Node.js**, **Rust/Cargo** (including `%USERPROFILE%\.cargo\bin`), and **Visual Studio C++ Build Tools** before building:
-
-```cmd
-run.bat
+#### Install Frontend Dependencies
+```bash
+npm --prefix ui install
 ```
 
-Select from the menu options:
-1. **Launch Standalone Desktop App**: Starts the compiled offline desktop application.
-2. **Launch Live Dev Mode**: Runs the full desktop app with Vite hot-reloading.
-3. **Launch Browser Preview**: Starts the standalone web interface in your browser (no C++ Build Tools required).
-4. **Build Standalone Release Executable & Installers**: Compiles `Yap.exe` and Windows NSIS/MSI installers (`target/release/bundle/`).
-5. **Run Workspace Test Suite**: Executes all unit, integration, and UI test suites.
-
-### Manual Commands
-
-#### Run Backend Workspace Tests
+#### Start Tauri Development Shell (Hot-Reload)
 ```bash
-cargo test --workspace
+npm run tauri:dev
+```
+
+#### Build Production Desktop App & Installers
+```bash
+npm run tauri:build
 ```
 
 #### Build Frontend Assets
@@ -147,9 +138,9 @@ cargo test --workspace
 npm --prefix ui run build
 ```
 
-#### Start Tauri Development Shell
+#### Run Backend Workspace Tests
 ```bash
-npx --prefix ui tauri dev
+cargo test --workspace
 ```
 
 ---

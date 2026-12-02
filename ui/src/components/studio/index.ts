@@ -5,8 +5,4 @@ export * from './StatsSidebar';
 export * from './Sidebar';
 export * from './StudioSubViews';
 export * from './SettingsModal';
-export * from './DirectInjectionTool';
-export * from './HistoryFeed';
-export * from './LiveStudioCard';
-export * from './StudioNavbar';
 export * from './YapStudio';

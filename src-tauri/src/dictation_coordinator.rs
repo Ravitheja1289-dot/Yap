@@ -350,6 +350,10 @@ impl DictationCoordinator {
                             if let Some(action) = sm.evaluate(&event) {
                                 coordinator_ref.handle_action(&app_clone, action);
                             }
+                            let now = Instant::now();
+                            if let Some(action) = sm.check_hold_instant(now, 0) {
+                                coordinator_ref.handle_action(&app_clone, action);
+                            }
                         }
                         Err(crossbeam::channel::RecvTimeoutError::Timeout) => {
                             let now = Instant::now();

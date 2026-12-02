@@ -6,7 +6,6 @@ members = [
     "crates/yap-hotkey",
     "crates/yap-context",
     "crates/yap-injector",
-    "crates/yap-vertical-slice",
     "crates/yap-postprocess",
     "src-tauri",
 ]
