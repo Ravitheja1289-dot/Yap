@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Mic,
   Square,
@@ -64,6 +64,7 @@ export const LiveStudioCard: React.FC<LiveStudioCardProps> = ({
   } = context;
 
   const [isPressing, setIsPressing] = useState(false);
+  const transcriptScrollRef = useRef<HTMLDivElement | null>(null);
 
   const handleMouseDown = () => {
     setIsPressing(true);
@@ -95,9 +96,16 @@ export const LiveStudioCard: React.FC<LiveStudioCardProps> = ({
 
   const transcriptPreviewText = transcriptionStream || finalText;
 
+  useEffect(() => {
+    const el = transcriptScrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [transcriptPreviewText]);
+
   return (
     <div className="w-full bg-yap-card border border-yap-border rounded-2xl p-6 sm:p-7 shadow-sm text-yap-text transition-colors">
-      <div className="flex flex-col lg:flex-row items-center justify-between gap-8">
+      <div className="flex flex-col lg:flex-row items-stretch justify-between gap-8">
         {/* Left Side: Obsidian Acoustic Bay & Live Transcription Preview */}
         <div className="w-full lg:w-3/5 flex flex-col space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -142,8 +150,8 @@ export const LiveStudioCard: React.FC<LiveStudioCardProps> = ({
           </div>
 
           {/* Live Transcript Stream Preview Box */}
-          <div className="w-full min-h-[76px] bg-yap-input-bg border border-yap-input-border rounded-xl p-4 flex flex-col justify-center transition-colors">
-            <div className="flex items-center justify-between gap-2 mb-1.5">
+          <div className="w-full min-h-[88px] max-h-[168px] bg-yap-input-bg border border-yap-input-border rounded-xl p-4 flex flex-col justify-start transition-colors">
+            <div className="flex items-center justify-between gap-2 mb-1.5 shrink-0">
               <span className="text-xs font-medium text-yap-text-muted">
                 Live transcript preview
               </span>
@@ -154,17 +162,22 @@ export const LiveStudioCard: React.FC<LiveStudioCardProps> = ({
                 </span>
               )}
             </div>
-            {transcriptPreviewText ? (
-              <p className="text-sm text-yap-text font-normal leading-relaxed break-words">
-                {transcriptPreviewText}
-              </p>
-            ) : (
-              <p className="text-xs text-yap-text-dim italic">
-                {state === 'LISTENING'
-                  ? 'Listening for speech input...'
-                  : 'Your live speech stream and polished output will appear here in real time.'}
-              </p>
-            )}
+            <div
+              ref={transcriptScrollRef}
+              className="flex-1 overflow-y-auto pr-1 min-h-0"
+            >
+              {transcriptPreviewText ? (
+                <p className="text-sm text-yap-text font-normal leading-relaxed break-words">
+                  {transcriptPreviewText}
+                </p>
+              ) : (
+                <p className="text-xs text-yap-text-dim italic leading-relaxed">
+                  {state === 'LISTENING'
+                    ? 'Listening for speech input...'
+                    : 'Your live speech stream and polished output will appear here in real time.'}
+                </p>
+              )}
+            </div>
           </div>
         </div>
 
@@ -225,7 +238,7 @@ export const LiveStudioCard: React.FC<LiveStudioCardProps> = ({
 
           {/* Active Dictation Mode 2x2 Selector */}
           <div className="w-full">
-            <div className="text-xs font-medium text-yap-text-muted mb-2.5 text-center">
+            <div className="text-xs font-medium text-yap-text-muted mb-2.5 text-left">
               Active dictation mode
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -237,7 +250,7 @@ export const LiveStudioCard: React.FC<LiveStudioCardProps> = ({
                     type="button"
                     aria-pressed={isActive}
                     onClick={() => handleSelectMode(chipMode)}
-                    className={`flex items-center gap-2 p-2.5 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+                    className={`flex items-center justify-start gap-2 px-3 py-2.5 rounded-xl text-xs font-medium leading-none border transition-colors cursor-pointer ${
                       isActive
                         ? 'bg-teal-500/[0.12] border-teal-600/40 dark:border-teal-400/40 text-teal-700 dark:text-teal-300 shadow-sm'
                         : 'bg-yap-input-bg border-yap-input-border text-yap-text-muted hover:text-yap-text hover:bg-yap-card-hover'

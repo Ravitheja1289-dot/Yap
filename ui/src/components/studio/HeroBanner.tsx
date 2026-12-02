@@ -86,7 +86,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
   const finalText = resolvedContext?.finalText ?? '';
   const targetApp = resolvedContext?.targetApp ?? 'Active Window';
   const errorMessage = resolvedContext?.errorMessage;
-  const activeModelId = resolvedContext?.activeModelId ?? 'base.en';
+  const activeModelId = resolvedContext?.activeModelId ?? 'large-v3-turbo-q5_0';
   const triggerKey = extractTriggerName(resolvedContext?.settings?.hotkey);
   const frequencyBands = resolvedContext?.frequencyBands;
 

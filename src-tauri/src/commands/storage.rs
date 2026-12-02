@@ -175,6 +175,9 @@ pub fn save_settings(
     coordinator.apply_settings(&settings);
     crate::commands::window::apply_always_on_top(&app, settings.widget_always_on_top);
 
+    // Remove any legacy Run registry entry so tauri-plugin-autostart is the single source of truth.
+    let _ = crate::commands::window::apply_launch_on_startup(false);
+
     let autolaunch = app.autolaunch();
     let autostart_res = if settings.launch_on_startup {
         autolaunch.enable()
@@ -183,6 +186,7 @@ pub fn save_settings(
     };
     if let Err(e) = autostart_res {
         eprintln!("[Autostart] Failed to update startup registration: {e}");
+        return Err(format!("Failed to update startup registration: {e}"));
     }
 
     Ok(())

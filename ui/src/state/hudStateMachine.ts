@@ -143,7 +143,7 @@ export class HudStateMachine {
 
     // Load models & active model from localStorage or defaults
     let storedModels = DEFAULT_MODELS;
-    let storedActiveModel = 'base.en';
+    let storedActiveModel = 'large-v3-turbo-q5_0';
     if (typeof window !== 'undefined' && window.localStorage) {
       try {
         const savedModels = window.localStorage.getItem('yap_models');
@@ -1487,7 +1487,7 @@ export class HudStateMachine {
   /**
    * Starts downloading a whisper model, with smooth progress simulation in browser dev.
    */
-  public async startModelDownload(modelId: string = 'base.en'): Promise<void> {
+  public async startModelDownload(modelId: string = 'large-v3-turbo-q5_0'): Promise<void> {
     const targetModel =
       this.currentContext.models.find((m) => m.id === modelId) ||
       DEFAULT_MODELS.find((m) => m.id === modelId) ||

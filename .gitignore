@@ -343,3 +343,7 @@ id_ed25519
 credentials.json
 token.json
 auth.json
+
+# Local-only personal changelog
+change_log_ravi
+change_log_ravi.*

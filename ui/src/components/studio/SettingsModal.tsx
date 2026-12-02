@@ -81,6 +81,10 @@ function getModelProfileText(model: ModelInfo): string {
       return '~75ms • Balanced';
     case 'small.en':
       return '~140ms • High-Precision';
+    case 'large-v3-turbo-q5_0':
+      return '~160ms • Best Accuracy & Accents';
+    case 'medium.en':
+      return '~280ms • Studio English';
     default:
       return `${model.size_mb} MB • Local GGML`;
   }
@@ -117,7 +121,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (active) setAppVersion(v);
     }).catch(() => {});
 
-    defaultTauriIpc.listen<AppUpdateInfo>('update-available', (info) => {
+    defaultTauriIpc.listen<AppUpdateInfo>('yap://update_available', (info) => {
       if (!active || !info?.version) return;
       setAvailableUpdate(info);
       setUpdateStatus('available');
@@ -303,7 +307,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               id="yap-trigger-key"
               value={settings.hotkey}
               onChange={(e) => handleUpdateSetting({ hotkey: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl bg-yap-card border border-yap-border text-xs text-yap-text focus:outline-none focus:border-teal-600/50 dark:focus:border-teal-400/50 cursor-pointer transition-colors"
+              className="w-full h-9 px-3 rounded-xl bg-yap-card border border-yap-border text-xs leading-none text-yap-text focus:outline-none focus:border-teal-600/50 dark:focus:border-teal-400/50 cursor-pointer transition-colors"
             >
               {triggerOptions.map((keyOption) => (
                 <option key={keyOption} value={keyOption}>
@@ -326,7 +330,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               id="yap-audio-device"
               value={settings.audioDevice}
               onChange={(e) => handleUpdateSetting({ audioDevice: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl bg-yap-card border border-yap-border text-xs text-yap-text focus:outline-none focus:border-teal-600/50 dark:focus:border-teal-400/50 cursor-pointer transition-colors"
+              className="w-full h-9 px-3 rounded-xl bg-yap-card border border-yap-border text-xs leading-none text-yap-text focus:outline-none focus:border-teal-600/50 dark:focus:border-teal-400/50 cursor-pointer transition-colors"
             >
               {audioDeviceOptions.map((device) => (
                 <option key={device} value={device}>
@@ -558,7 +562,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <span className="text-[10px] font-mono text-yap-text-dim">
                         {model.filename}
                       </span>
-                      {model.id === 'base.en' && (
+                      {model.id === 'large-v3-turbo-q5_0' && (
                         <span className="px-1.5 py-0.5 rounded-md bg-teal-500/10 text-teal-700 dark:text-teal-400 text-[10px] font-medium border border-teal-600/30 dark:border-teal-400/30">
                           Recommended
                         </span>

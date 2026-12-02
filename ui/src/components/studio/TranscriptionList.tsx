@@ -764,7 +764,7 @@ export const TranscriptionList: React.FC<TranscriptionListProps> = ({
                   }
                 }}
                 defaultValue=""
-                className={`px-2.5 py-1 rounded-lg bg-yap-input-bg border border-yap-input-border text-[11px] text-yap-text-muted hover:text-yap-text cursor-pointer transition-colors ${FOCUS_RING_CLASS}`}
+                className={`h-7 px-2.5 rounded-lg bg-yap-input-bg border border-yap-input-border text-[11px] leading-none text-yap-text-muted hover:text-yap-text cursor-pointer transition-colors ${FOCUS_RING_CLASS}`}
                 title="Export transcription history"
                 aria-label="Export transcription history"
               >

@@ -674,7 +674,7 @@ export const HistoryFeed: React.FC<HistoryFeedProps> = ({
             value={selectedFilterMode}
             onChange={(e) => setSelectedFilterMode(e.target.value as HistoryFilterMode)}
             aria-label="Filter by mode"
-            className={`px-2.5 py-1.5 rounded-xl bg-yap-input-bg border border-yap-input-border text-xs text-yap-text-muted hover:text-yap-text cursor-pointer transition-colors ${FOCUS_RING_CLASS}`}
+            className={`h-8 px-2.5 rounded-xl bg-yap-input-bg border border-yap-input-border text-xs leading-none text-yap-text-muted hover:text-yap-text cursor-pointer transition-colors ${FOCUS_RING_CLASS}`}
           >
             <option value="ALL">All modes</option>
             <option value="STARRED">Starred</option>
@@ -697,7 +697,7 @@ export const HistoryFeed: React.FC<HistoryFeedProps> = ({
                 }}
                 defaultValue=""
                 aria-label="Export transcription history"
-                className={`px-2.5 py-1.5 rounded-xl bg-yap-input-bg hover:bg-yap-card-hover border border-yap-input-border text-xs text-yap-text-muted hover:text-yap-text cursor-pointer transition-colors ${FOCUS_RING_CLASS}`}
+                className={`h-8 px-2.5 rounded-xl bg-yap-input-bg hover:bg-yap-card-hover border border-yap-input-border text-xs leading-none text-yap-text-muted hover:text-yap-text cursor-pointer transition-colors ${FOCUS_RING_CLASS}`}
                 title="Export transcription history"
               >
                 <option value="" disabled>

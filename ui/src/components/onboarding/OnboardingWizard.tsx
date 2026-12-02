@@ -71,7 +71,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }
     inferHotkeyChoice(hudStateMachine.getContext().settings.hotkey)
   );
   const [selectedModelId, setSelectedModelId] = useState<string>(
-    () => hudStateMachine.getContext().activeModelId || 'base.en'
+    () => hudStateMachine.getContext().activeModelId || 'large-v3-turbo-q5_0'
   );
   const [isTestRecording, setIsTestRecording] = useState<boolean>(false);
   const [practiceInput, setPracticeInput] = useState<string>(DEFAULT_PRACTICE_TRANSCRIPT);
@@ -368,7 +368,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-yap-text flex items-center gap-1.5 flex-wrap">
                     <span>{activeModel ? formatModelTitle(activeModel.name) : 'Whisper Base (English)'}</span>
-                    {activeModel?.id === 'base.en' && (
+                    {activeModel?.id === 'large-v3-turbo-q5_0' && (
                       <span className="px-1.5 py-0.5 rounded-full bg-teal-500/10 text-teal-700 dark:text-teal-400 text-[10px] font-medium border border-teal-600/30 dark:border-teal-400/30">
                         Recommended
                       </span>
@@ -406,7 +406,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }
               <span className="flex items-center gap-1.5 min-w-0 truncate">
                 <HardDrive className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
                 <span className="truncate font-mono">
-                  {activeModel?.filename ?? 'ggml-base.en.bin'}
+                  {activeModel?.filename ?? 'ggml-large-v3-turbo-q5_0.bin'}
                 </span>
               </span>
               <span className="font-mono text-[10px] text-yap-text shrink-0">

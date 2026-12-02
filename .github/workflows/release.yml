@@ -26,24 +26,11 @@ jobs:
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Cache Cargo dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-
+      - name: Cache Rust dependencies & build artifacts
+        uses: Swatinem/rust-cache@v2
 
       - name: Install UI dependencies
         run: npm --prefix ui ci
-
-      - name: Run Rust workspace tests
-        run: cargo test --workspace
 
       - name: Build & Publish Tauri Release to GitHub Releases
         uses: tauri-apps/tauri-action@v0

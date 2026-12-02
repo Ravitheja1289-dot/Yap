@@ -96,7 +96,7 @@ export const DEFAULT_SETTINGS: YapSettings = {
   hotkey: 'Caps Lock (Hold to Dictate)',
   dictationMode: 'AUTO_POLISH',
   audioDevice: 'Default Mic (System Default)',
-  aiModel: 'base.en',
+  aiModel: 'large-v3-turbo-q5_0',
   autoPaste: true,
   soundEffects: true,
   widgetAlwaysOnTop: true,

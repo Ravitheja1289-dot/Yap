@@ -309,7 +309,7 @@ export const FloatingHudPill: React.FC<FloatingHudPillProps> = ({
             className="flex items-center gap-1.5 whitespace-nowrap"
             data-tauri-drag-region
           >
-            {/* 1. Resting Microphone Capsule ([ 🎙 ]) */}
+            {/* 1. Resting Microphone Capsule ([ 🎙 • ]) */}
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -318,46 +318,25 @@ export const FloatingHudPill: React.FC<FloatingHudPillProps> = ({
               onMouseDown={(e) => e.stopPropagation()}
               data-no-drag="true"
               style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-              className={`h-8 px-4 rounded-full bg-black hover:bg-zinc-900 border border-white/15 hover:border-white/25 flex items-center justify-center transition-all duration-200 cursor-pointer shadow-[0_4px_16px_rgba(0,0,0,0.75)] hover:scale-105 active:scale-95 group/mic shrink-0 ${FOCUS_RING}`}
+              className={`relative h-8 px-4 rounded-full bg-black hover:bg-zinc-900 border border-white/15 hover:border-[#2dd4bf]/50 flex items-center justify-center transition-all duration-200 cursor-pointer shadow-[0_4px_16px_rgba(0,0,0,0.75)] hover:scale-105 active:scale-95 group/mic shrink-0 ${FOCUS_RING}`}
               title="Click to dictate (or hold Caps Lock)"
               aria-label="Click to dictate"
             >
               <Mic className="w-4 h-4 text-white group-hover/mic:scale-110 transition-transform" />
+              <span
+                className="w-2 h-2 rounded-full absolute top-1 right-1.5 bg-[#2dd4bf] shadow-[0_0_6px_rgba(45,212,191,0.85)]"
+                aria-hidden="true"
+              />
             </button>
 
-            {/* 2 & 3. Hover Options Container: Smooth horizontal spring reveal */}
+            {/* 2. Hover Studio / Mode Button (( ✻ )): Smooth horizontal spring reveal */}
             <div
-              className={`flex items-center gap-1.5 overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+              className={`flex items-center overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                 isHovered
-                  ? 'max-w-[120px] opacity-100 translate-x-0'
+                  ? 'max-w-[44px] opacity-100 translate-x-0'
                   : 'max-w-0 opacity-0 -translate-x-2 pointer-events-none'
               }`}
             >
-              {/* Option 1: Status / Record Ring Button (( ⊚ 🟢 )) */}
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  stateMachine.toggleDictation();
-                }}
-                onMouseDown={(e) => e.stopPropagation()}
-                data-no-drag="true"
-                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-                className={`w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-white/15 hover:border-[#2dd4bf]/50 relative flex items-center justify-center transition-all cursor-pointer shadow-[0_4px_14px_rgba(0,0,0,0.55)] hover:scale-105 active:scale-95 group/ring shrink-0 ${FOCUS_RING}`}
-                title="Voice engine ready (click to start dictation)"
-                aria-label="Voice engine ready"
-              >
-                <div className="w-4 h-4 rounded-full border border-white/90 flex items-center justify-center">
-                  <div className="w-1.5 h-1.5 rounded-full bg-white" />
-                </div>
-
-                {/* Signal Mint Ready Indicator Dot Badge */}
-                <span
-                  className="w-2.5 h-2.5 rounded-full absolute -top-0.5 -right-0.5 border-2 border-zinc-950 bg-[#2dd4bf] shadow-[0_0_8px_rgba(45,212,191,0.85)] transition-all"
-                  aria-hidden="true"
-                />
-              </button>
-
-              {/* Option 2: Royal Blue Action / Studio Button (( ✻ )) */}
               <button
                 onClick={handleOpenStudio}
                 onContextMenu={handleModeContextMenu}
@@ -506,10 +485,12 @@ export const FloatingHudPill: React.FC<FloatingHudPillProps> = ({
         {transcriptionStream && (isRecording || isProcessing) && (
           <div
             data-tauri-drag-region
-            className="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 px-3 py-1 rounded-full bg-zinc-950/95 backdrop-blur-xl border border-white/15 text-[11px] text-zinc-100 shadow-2xl truncate max-w-[296px] cursor-grab active:cursor-grabbing flex items-center gap-1.5 animate-yap-fade-in z-20 select-none"
+            className="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 px-3 py-1.5 rounded-2xl bg-zinc-950/95 backdrop-blur-xl border border-white/15 text-[11px] leading-[1.35] text-zinc-100 shadow-2xl w-max max-w-[316px] cursor-grab active:cursor-grabbing flex items-start gap-2 animate-yap-fade-in z-20 select-none"
           >
-            <span className="w-1.5 h-1.5 rounded-full bg-[#2dd4bf] shrink-0" aria-hidden="true" />
-            <span className="truncate">{transcriptionStream}</span>
+            <span className="w-1.5 h-1.5 rounded-full bg-[#2dd4bf] shrink-0 mt-[4.5px]" aria-hidden="true" />
+            <div className="max-h-[30px] overflow-hidden flex flex-col justify-end min-w-0">
+              <span className="break-words text-left">{transcriptionStream}</span>
+            </div>
           </div>
         )}
       </div>

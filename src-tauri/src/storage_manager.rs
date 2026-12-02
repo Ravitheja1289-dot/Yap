@@ -215,7 +215,7 @@ fn default_audio_device() -> String {
 }
 
 fn default_ai_model() -> String {
-    "base.en".to_string()
+    "large-v3-turbo-q5_0".to_string()
 }
 
 fn default_auto_paste() -> bool {

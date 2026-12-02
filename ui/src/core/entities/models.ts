@@ -61,8 +61,15 @@ export interface ModelSystemStatus {
  */
 export const DEFAULT_MODELS: ModelInfo[] = [
   {
+    id: 'large-v3-turbo-q5_0',
+    name: 'Whisper Large v3 Turbo (Q5) • Recommended',
+    filename: 'ggml-large-v3-turbo-q5_0.bin',
+    size_mb: 547,
+    installed: false,
+  },
+  {
     id: 'base.en',
-    name: 'Whisper Base (English) • Recommended',
+    name: 'Whisper Base (English) • Balanced',
     filename: 'ggml-base.en.bin',
     size_mb: 148,
     installed: false,
@@ -79,6 +86,13 @@ export const DEFAULT_MODELS: ModelInfo[] = [
     name: 'Whisper Small (English) • High Accuracy',
     filename: 'ggml-small.en.bin',
     size_mb: 488,
+    installed: false,
+  },
+  {
+    id: 'medium.en',
+    name: 'Whisper Medium (English) • Studio Grade',
+    filename: 'ggml-medium.en.bin',
+    size_mb: 1463,
     installed: false,
   },
 ];

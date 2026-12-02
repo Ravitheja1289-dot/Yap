@@ -55,6 +55,14 @@ const MODEL_PROFILES: Record<string, ModelHardwareProfile> = {
     latencyProfile: '~140 ms (High-precision)',
     recommendedRam: '2 GB',
   },
+  'large-v3-turbo-q5_0': {
+    latencyProfile: '~160 ms (Best accuracy & accents)',
+    recommendedRam: '2.5 GB',
+  },
+  'medium.en': {
+    latencyProfile: '~280 ms (Studio English)',
+    recommendedRam: '3.5 GB',
+  },
 };
 
 const DEFAULT_MODEL_PROFILE: ModelHardwareProfile = {
@@ -233,7 +241,7 @@ export const YapHubWindow: React.FC<YapHubWindowProps> = ({
     setConfirmDeleteId(null);
   };
 
-  const activeProfile = getModelProfile(activeModel?.id ?? 'base.en');
+  const activeProfile = getModelProfile(activeModel?.id ?? 'large-v3-turbo-q5_0');
   const downloadPercent = modelDownloadProgress
     ? Math.max(0, Math.min(100, modelDownloadProgress.percent))
     : 0;
@@ -486,7 +494,7 @@ export const YapHubWindow: React.FC<YapHubWindowProps> = ({
                     <span aria-hidden="true">•</span>
                     <span>RAM: {activeProfile.recommendedRam}</span>
                     <span aria-hidden="true">•</span>
-                    <span className="text-yap-text">{activeModel?.filename ?? 'ggml-base.en.bin'}</span>
+                    <span className="text-yap-text">{activeModel?.filename ?? 'ggml-large-v3-turbo-q5_0.bin'}</span>
                   </div>
                 </div>
               </div>
@@ -548,7 +556,7 @@ export const YapHubWindow: React.FC<YapHubWindowProps> = ({
                           <div className="min-w-0">
                             <div className="text-xs font-semibold text-yap-text flex items-center gap-1.5 flex-wrap">
                               <span>{formatShortModelName(model.name)}</span>
-                              {model.id === 'base.en' && (
+                              {model.id === 'large-v3-turbo-q5_0' && (
                                 <span className="px-1.5 py-0.5 rounded-md bg-teal-500/10 text-teal-700 dark:text-teal-400 text-[10px] font-medium border border-teal-600/30 dark:border-teal-400/30">
                                   Default
                                 </span>

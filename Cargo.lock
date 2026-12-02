@@ -5974,7 +5974,6 @@ version = "0.1.0"
 dependencies = [
  "cpal",
  "crossbeam",
- "parking_lot",
  "rtrb",
  "rubato",
  "serde",
@@ -5989,7 +5988,6 @@ version = "0.1.0"
 dependencies = [
  "crossbeam",
  "serde",
- "serde_json",
  "thiserror 1.0.69",
  "tracing",
  "windows 0.58.0",
@@ -5999,24 +5997,16 @@ dependencies = [
 name = "yap-core"
 version = "0.1.0"
 dependencies = [
- "cpal",
- "crossbeam",
- "parking_lot",
  "regex",
- "rtrb",
- "rubato",
  "serde",
  "serde_json",
  "thiserror 1.0.69",
  "tracing",
- "tracing-subscriber",
  "whisper-rs",
- "windows 0.58.0",
  "yap-audio",
  "yap-context",
  "yap-hotkey",
  "yap-injector",
- "yap-postprocess",
 ]
 
 [[package]]
@@ -6024,7 +6014,6 @@ name = "yap-hotkey"
 version = "0.1.0"
 dependencies = [
  "crossbeam",
- "parking_lot",
  "thiserror 1.0.69",
  "tracing",
  "windows 0.58.0",

@@ -56,7 +56,7 @@ pub const KNOWN_MODELS: &[ModelSpec] = &[
     },
     ModelSpec {
         id: "base.en",
-        name: "Whisper Base (English) [Recommended]",
+        name: "Whisper Base (English)",
         filename: "ggml-base.en.bin",
         url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin",
         size_mb: 148,
@@ -69,6 +69,22 @@ pub const KNOWN_MODELS: &[ModelSpec] = &[
         url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en.bin",
         size_mb: 488,
         expected_size: 487_547_072,
+    },
+    ModelSpec {
+        id: "large-v3-turbo-q5_0",
+        name: "Whisper Large v3 Turbo (Q5) [Recommended]",
+        filename: "ggml-large-v3-turbo-q5_0.bin",
+        url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
+        size_mb: 547,
+        expected_size: 574_041_195,
+    },
+    ModelSpec {
+        id: "medium.en",
+        name: "Whisper Medium (English) [Studio]",
+        filename: "ggml-medium.en.bin",
+        url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.en.bin",
+        size_mb: 1463,
+        expected_size: 1_533_774_781,
     },
 ];
 
@@ -156,7 +172,7 @@ impl ModelManager {
     pub fn new(app_name: &'static str) -> Self {
         Self {
             app_name,
-            active_model: Arc::new(Mutex::new("base.en".to_string())),
+            active_model: Arc::new(Mutex::new("large-v3-turbo-q5_0".to_string())),
             is_downloading: Arc::new(AtomicBool::new(false)),
             downloading_model: Arc::new(Mutex::new(None)),
             cancel_flag: Arc::new(AtomicBool::new(false)),
@@ -483,7 +499,7 @@ impl ModelManager {
         app_handle: tauri::AppHandle,
         model_id: Option<&str>,
     ) -> Result<(), String> {
-        let id = model_id.unwrap_or("base.en");
+        let id = model_id.unwrap_or("large-v3-turbo-q5_0");
         let model = self
             .find_model(id)
             .ok_or_else(|| format!("Unknown model identifier: '{id}'"))?;
@@ -779,10 +795,10 @@ mod tests {
     fn test_get_status_initial_state() {
         let manager = ModelManager::new("YapTest");
         let status = manager.get_status().expect("Failed to get status");
-        assert_eq!(status.active_model, "base.en");
+        assert_eq!(status.active_model, "large-v3-turbo-q5_0");
         assert!(!status.is_downloading);
         assert!(status.downloading_model.is_none());
-        assert_eq!(status.models.len(), 3);
+        assert_eq!(status.models.len(), 5);
     }
 
     #[test]
@@ -807,7 +823,7 @@ mod tests {
     #[test]
     fn test_model_paths_and_installation_status() {
         let manager = ModelManager::new("YapTest");
-        assert_eq!(manager.active_model_id(), "base.en");
+        assert_eq!(manager.active_model_id(), "large-v3-turbo-q5_0");
 
         let base_path = manager.get_model_path("base.en").expect("get_model_path should succeed");
         assert!(base_path.to_string_lossy().contains("ggml-base.en.bin"));

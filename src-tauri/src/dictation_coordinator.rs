@@ -1501,7 +1501,7 @@ fn resolve_active_model_path(app: &AppHandle) -> Option<(String, PathBuf)> {
     let active_id = app
         .try_state::<crate::model_manager::ModelManager>()
         .map(|mm| mm.active_model_id())
-        .unwrap_or_else(|| "base.en".to_string());
+        .unwrap_or_else(|| "large-v3-turbo-q5_0".to_string());
 
     let local_app_data = std::env::var("LOCALAPPDATA").ok().map(PathBuf::from);
 
