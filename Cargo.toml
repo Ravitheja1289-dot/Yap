@@ -8,6 +8,7 @@ members = [
     "crates/yap-injector",
     "crates/yap-vertical-slice",
     "crates/yap-postprocess",
+    "crates/yap-core",
     "src-tauri",
 ]
 

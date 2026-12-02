@@ -1,16 +1,18 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  Mic,
-  Sparkles,
-  CheckCircle2,
+  AlertTriangle,
+  ArrowLeft,
   ArrowRight,
-  Zap,
-  Download,
-  Loader2,
-  HardDrive,
+  CheckCircle2,
   Cpu,
-  XCircle,
+  Download,
+  HardDrive,
+  Loader2,
+  Mic,
   RefreshCw,
+  Sparkles,
+  XCircle,
+  Zap,
 } from 'lucide-react';
 import { DynamicWaveformCanvas } from '../hud/DynamicWaveformCanvas';
 import {
@@ -18,106 +20,225 @@ import {
   HudContext,
 } from '../../state/hudStateMachine';
 
+/**
+ * Discrete step identifiers for the 6-stage Yap onboarding flow.
+ */
 export type OnboardingStep = 1 | 2 | 3 | 4 | 5 | 6;
 
-export const OnboardingWizard: React.FC<{ onComplete: () => void }> = ({ onComplete }) => {
-  const [currentStep, setCurrentStep] = useState<OnboardingStep>(1);
-  const [selectedHotkey, setSelectedHotkey] = useState<'CapsLock' | 'CtrlSpace'>('CapsLock');
-  const [isTestRecording, setIsTestRecording] = useState(false);
-  const [playgroundOutput, setPlaygroundOutput] = useState('');
-  const [mockFrequencyBands, setMockFrequencyBands] = useState<number[]>([0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]);
+/**
+ * Props accepted by {@link OnboardingWizard}.
+ */
+export interface OnboardingWizardProps {
+  /** Invoked when the user completes onboarding and launches dictation. */
+  onComplete: () => void;
+}
 
-  const [context, setContext] = useState<HudContext>(hudStateMachine.getContext());
-  const [selectedModelId, setSelectedModelId] = useState<string>('base.en');
+type HotkeyChoice = 'CapsLock' | 'CtrlSpace';
+
+const IDLE_BANDS: number[] = [0.08, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.08];
+
+const DEFAULT_PRACTICE_TRANSCRIPT =
+  'um hello team comma our next sprint sync is confirmed for tomorrow morning at 10:00 am period';
+
+const KBD_KEYCAP_CLASS =
+  'inline-flex items-center px-2 py-0.5 rounded-md bg-yap-input-bg border border-yap-border border-b-2 text-[11px] font-mono font-medium text-yap-text';
+
+/**
+ * Strips tier bullets and recommendation tags from catalog names.
+ */
+function formatModelTitle(name: string): string {
+  return name.split('•')[0].replace(/\[Recommended\]/gi, '').trim();
+}
+
+/**
+ * Maps a persisted hotkey setting string back to the wizard's two primary presets.
+ */
+function inferHotkeyChoice(hotkeySetting: string): HotkeyChoice {
+  const lower = hotkeySetting.toLowerCase();
+  return lower.includes('ctrl') || lower.includes('space') ? 'CtrlSpace' : 'CapsLock';
+}
+
+/**
+ * OnboardingWizard - Six-step setup wizard introducing Yap's local-first dictation workflow.
+ *
+ * Covers value proposition, push-to-talk hotkey binding, WASAPI & Whisper model verification,
+ * an interactive Obsidian Acoustic Bay practice sandbox, zero-trust privacy guarantees, and launch.
+ */
+export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
+  const [context, setContext] = useState<HudContext>(() => hudStateMachine.getContext());
+  const [currentStep, setCurrentStep] = useState<OnboardingStep>(1);
+  const [selectedHotkey, setSelectedHotkey] = useState<HotkeyChoice>(() =>
+    inferHotkeyChoice(hudStateMachine.getContext().settings.hotkey)
+  );
+  const [selectedModelId, setSelectedModelId] = useState<string>(
+    () => hudStateMachine.getContext().activeModelId || 'base.en'
+  );
+  const [isTestRecording, setIsTestRecording] = useState<boolean>(false);
+  const [practiceInput, setPracticeInput] = useState<string>(DEFAULT_PRACTICE_TRANSCRIPT);
+  const [playgroundOutput, setPlaygroundOutput] = useState<string>('');
+  const [mockFrequencyBands, setMockFrequencyBands] = useState<number[]>(IDLE_BANDS);
+
+  const practiceTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const waveformIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const clearPracticeTimers = () => {
+    if (practiceTimeoutRef.current) {
+      clearTimeout(practiceTimeoutRef.current);
+      practiceTimeoutRef.current = null;
+    }
+    if (waveformIntervalRef.current) {
+      clearInterval(waveformIntervalRef.current);
+      waveformIntervalRef.current = null;
+    }
+  };
 
   useEffect(() => {
-    return hudStateMachine.subscribe(setContext);
+    const unsubscribe = hudStateMachine.subscribe(setContext);
+    return () => {
+      unsubscribe();
+      clearPracticeTimers();
+    };
   }, []);
 
   const activeModel =
-    context.models.find((m) => m.id === selectedModelId) ||
-    context.models[0];
+    context.models.find((m) => m.id === selectedModelId) ?? context.models[0];
   const isDownloading = context.isDownloadingModel;
   const progress = context.modelDownloadProgress;
-  const percent = progress ? progress.percent : 0;
+  const percent = progress ? Math.max(0, Math.min(100, progress.percent)) : 0;
+  const downloadedMb = progress
+    ? (progress.downloaded_bytes / (1024 * 1024)).toFixed(1)
+    : '0.0';
+  const totalMb = progress
+    ? (progress.total_bytes / (1024 * 1024)).toFixed(1)
+    : '0.0';
 
-  const runPracticeRecording = () => {
-    setIsTestRecording(true);
-    setMockFrequencyBands([0.3, 0.6, 0.9, 0.85, 0.95, 0.7, 0.4, 0.2]);
-    setTimeout(() => {
-      setIsTestRecording(false);
-      setMockFrequencyBands([0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05]);
-      setPlaygroundOutput("Hello team, our next sprint sync is confirmed for tomorrow morning at 10:00 AM.");
-    }, 2400);
+  const handleSelectHotkey = (choice: HotkeyChoice) => {
+    setSelectedHotkey(choice);
+    const formattedHotkey =
+      choice === 'CapsLock'
+        ? 'Caps Lock (Hold to Dictate)'
+        : 'Ctrl + Space (Push to Talk)';
+    hudStateMachine.transition({
+      type: 'UPDATE_SETTINGS',
+      settings: { hotkey: formattedHotkey },
+    });
   };
 
-  return (
-    <div className="w-full max-w-xl mx-auto bg-wf-obsidian/95 border border-white/10 rounded-3xl p-8 shadow-2xl relative overflow-hidden text-white font-sans">
-      {/* Background radial warmth */}
-      <div className="absolute -top-32 -left-32 w-72 h-72 bg-wf-amber/10 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute -bottom-32 -right-32 w-72 h-72 bg-wf-twilight/10 rounded-full blur-3xl pointer-events-none" />
+  const runPracticeRecording = () => {
+    clearPracticeTimers();
+    const sourceText = practiceInput.trim() || DEFAULT_PRACTICE_TRANSCRIPT;
 
+    setIsTestRecording(true);
+    setMockFrequencyBands([0.32, 0.58, 0.88, 0.82, 0.94, 0.68, 0.42, 0.24]);
+
+    waveformIntervalRef.current = setInterval(() => {
+      setMockFrequencyBands([
+        0.22 + Math.random() * 0.35,
+        0.38 + Math.random() * 0.48,
+        0.52 + Math.random() * 0.44,
+        0.48 + Math.random() * 0.46,
+        0.54 + Math.random() * 0.42,
+        0.36 + Math.random() * 0.48,
+        0.26 + Math.random() * 0.38,
+        0.18 + Math.random() * 0.26,
+      ]);
+    }, 120);
+
+    practiceTimeoutRef.current = setTimeout(() => {
+      clearPracticeTimers();
+      setIsTestRecording(false);
+      setMockFrequencyBands(IDLE_BANDS);
+      const polished = hudStateMachine.normalizeSpokenText(sourceText, 'AUTO_POLISH');
+      setPlaygroundOutput(polished);
+    }, 1800);
+  };
+
+  const handleInstantCleanup = () => {
+    clearPracticeTimers();
+    setIsTestRecording(false);
+    setMockFrequencyBands(IDLE_BANDS);
+    const sourceText = practiceInput.trim() || DEFAULT_PRACTICE_TRANSCRIPT;
+    setPlaygroundOutput(hudStateMachine.normalizeSpokenText(sourceText, 'AUTO_POLISH'));
+  };
+
+  const stepHeadingSuffix = `Step ${currentStep} of 6`;
+
+  return (
+    <div className="w-full max-w-xl mx-auto bg-yap-card border border-yap-border rounded-3xl p-6 sm:p-8 shadow-2xl relative overflow-hidden text-yap-text font-sans transition-colors">
       {/* Progress Stepper Bar */}
-      <div className="flex items-center justify-between mb-8">
-        <div className="flex items-center gap-1.5">
-          <div className="flex items-center justify-center w-6 h-6 rounded-lg bg-wf-amber/15 border border-wf-amber/30 text-wf-amber">
+      <div className="flex items-center justify-between gap-3 mb-7 pr-14 sm:pr-12">
+        <div className="flex items-center gap-2">
+          <div className="flex items-center justify-center w-7 h-7 rounded-lg bg-teal-500/10 border border-teal-600/35 dark:border-teal-400/35 text-teal-700 dark:text-teal-400">
             <Sparkles className="w-3.5 h-3.5" />
           </div>
-          <span className="text-xs font-semibold text-white tracking-wide">yap Setup</span>
+          <span className="text-xs font-semibold text-yap-text">Yap Setup</span>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          {[1, 2, 3, 4, 5, 6].map((s) => (
-            <div
-              key={s}
-              className={`h-1.5 rounded-full transition-all duration-300 ${
-                s === currentStep
-                  ? 'w-6 bg-wf-amber shadow-[0_0_8px_#FFA024]'
-                  : s < currentStep
-                  ? 'w-2 bg-wf-emerald'
-                  : 'w-2 bg-white/15'
-              }`}
-            />
-          ))}
+        <div className="flex items-center gap-2.5">
+          <span className="text-[11px] font-mono tabular-nums text-yap-text-dim">
+            {stepHeadingSuffix}
+          </span>
+          <div className="flex items-center gap-1.5" aria-label="Setup progress">
+            {([1, 2, 3, 4, 5, 6] as OnboardingStep[]).map((s) => (
+              <div
+                key={s}
+                className={`h-1.5 rounded-full transition-all duration-300 ${
+                  s === currentStep
+                    ? 'w-6 bg-teal-600 dark:bg-teal-400'
+                    : s < currentStep
+                    ? 'w-2.5 bg-teal-600/50 dark:bg-teal-400/50'
+                    : 'w-2 bg-yap-border'
+                }`}
+              />
+            ))}
+          </div>
         </div>
       </div>
 
       {/* STEP 1: VALUE PROPOSITION */}
       {currentStep === 1 && (
         <div className="text-center space-y-6">
-          <div className="inline-flex p-4 rounded-2xl bg-wf-amber/10 border border-wf-amber/25 text-wf-amber shadow-[0_0_20px_rgba(255,160,36,0.25)]">
-            <Zap className="w-8 h-8 text-wf-amber" />
+          <div className="inline-flex p-4 rounded-2xl bg-teal-500/10 border border-teal-600/35 dark:border-teal-400/35 text-teal-700 dark:text-teal-400">
+            <Zap className="w-8 h-8" />
           </div>
 
           <div className="space-y-2">
-            <h1 className="text-2xl font-bold tracking-tight text-white">
-              Speak 3x Faster Than You Type
+            <h1 className="text-2xl font-bold tracking-tight text-yap-text">
+              Speak 3x faster than you type
             </h1>
-            <p className="text-xs text-white/60 leading-relaxed max-w-md mx-auto">
-              yap is an ambient, local-first voice dictation system. Press a key anywhere, speak naturally, and cleanly punctuated text flows directly into your active caret with zero latency.
+            <p className="text-xs text-yap-text-muted leading-relaxed max-w-md mx-auto">
+              Yap is an ambient, local-first voice dictation workspace. Hold your trigger key anywhere in Windows, speak naturally, and cleanly punctuated text flows directly to your cursor.
             </p>
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5 pt-2">
-            <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/5 text-center">
-              <span className="text-wf-amber font-mono text-base font-bold">100%</span>
-              <p className="text-[10px] text-white/50 mt-0.5">Local Offline</p>
+          <div className="grid grid-cols-3 gap-2.5 pt-1">
+            <div className="p-3 rounded-2xl bg-yap-input-bg border border-yap-input-border text-center">
+              <span className="text-teal-700 dark:text-teal-400 font-mono tabular-nums text-base font-bold">
+                100%
+              </span>
+              <p className="text-[11px] text-yap-text-muted mt-0.5">Local offline</p>
             </div>
-            <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/5 text-center">
-              <span className="text-wf-emerald font-mono text-base font-bold">&lt; 350ms</span>
-              <p className="text-[10px] text-white/50 mt-0.5">Turnaround SLA</p>
+            <div className="p-3 rounded-2xl bg-yap-input-bg border border-yap-input-border text-center">
+              <span className="text-yap-text font-mono tabular-nums text-base font-bold">
+                &lt; 150 ms
+              </span>
+              <p className="text-[11px] text-yap-text-muted mt-0.5">Target SLA</p>
             </div>
-            <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/5 text-center">
-              <span className="text-wf-twilight font-mono text-base font-bold">Zero</span>
-              <p className="text-[10px] text-white/50 mt-0.5">Cloud Footprint</p>
+            <div className="p-3 rounded-2xl bg-yap-input-bg border border-yap-input-border text-center">
+              <span className="text-teal-700 dark:text-teal-400 font-mono tabular-nums text-base font-bold">
+                0
+              </span>
+              <p className="text-[11px] text-yap-text-muted mt-0.5">Cloud uploads</p>
             </div>
           </div>
 
           <button
+            type="button"
             onClick={() => setCurrentStep(2)}
-            className="w-full py-3 px-6 rounded-2xl bg-wf-amber hover:bg-wf-amber-deep text-black font-semibold text-xs transition-all shadow-[0_0_20px_rgba(255,160,36,0.3)] flex items-center justify-center gap-2 mt-4"
+            className="w-full py-3 px-6 rounded-2xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-400 dark:hover:bg-teal-300 text-white dark:text-zinc-950 font-semibold text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
           >
-            Configure Activation Key <ArrowRight className="w-4 h-4" />
+            <span>Configure activation key</span>
+            <ArrowRight className="w-4 h-4" />
           </button>
         </div>
       )}
@@ -126,132 +247,171 @@ export const OnboardingWizard: React.FC<{ onComplete: () => void }> = ({ onCompl
       {currentStep === 2 && (
         <div className="space-y-6">
           <div className="text-center space-y-1">
-            <h2 className="text-xl font-bold text-white">Select Your Activation Hotkey</h2>
-            <p className="text-xs text-white/50">Push-to-Talk activates only while holding the key down.</p>
+            <h2 className="text-xl font-bold text-yap-text">Select your activation hotkey</h2>
+            <p className="text-xs text-yap-text-muted">
+              Push-to-talk records only while you hold the trigger key down.
+            </p>
           </div>
 
           <div className="space-y-3">
-            <div
-              onClick={() => setSelectedHotkey('CapsLock')}
-              className={`p-4 rounded-2xl border cursor-pointer transition-all flex items-center justify-between ${
+            <button
+              type="button"
+              onClick={() => handleSelectHotkey('CapsLock')}
+              className={`w-full text-left p-4 rounded-2xl border cursor-pointer transition-colors flex items-center justify-between gap-3 ${
                 selectedHotkey === 'CapsLock'
-                  ? 'bg-wf-amber/10 border-wf-amber/40 shadow-[0_0_15px_rgba(255,160,36,0.15)]'
-                  : 'bg-white/[0.03] border-white/10 hover:border-white/20'
+                  ? 'bg-teal-500/10 border-teal-600/35 dark:border-teal-400/35'
+                  : 'bg-yap-input-bg border-yap-input-border hover:bg-yap-card-hover'
               }`}
             >
-              <div className="flex items-center gap-3">
-                <kbd className="wf-kbd text-xs px-2.5 py-1">Caps Lock</kbd>
-                <div>
-                  <div className="text-xs font-semibold text-white">Caps Lock (Recommended)</div>
-                  <div className="text-[10px] text-white/50">Hold &gt; 250ms to dictate. Quick tap toggles normal Caps Lock.</div>
+              <div className="flex items-center gap-3 min-w-0">
+                <kbd className={`${KBD_KEYCAP_CLASS} px-2.5 py-1 shrink-0`}>Caps Lock</kbd>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-yap-text">
+                    Caps Lock (Recommended)
+                  </div>
+                  <div className="text-[11px] text-yap-text-muted mt-0.5">
+                    Hold <span className="font-mono tabular-nums">&gt;= 250 ms</span> to dictate. Quick tap toggles native Caps Lock.
+                  </div>
                 </div>
               </div>
-              {selectedHotkey === 'CapsLock' && <CheckCircle2 className="w-4 h-4 text-wf-amber" />}
-            </div>
+              {selectedHotkey === 'CapsLock' && (
+                <CheckCircle2 className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+              )}
+            </button>
 
-            <div
-              onClick={() => setSelectedHotkey('CtrlSpace')}
-              className={`p-4 rounded-2xl border cursor-pointer transition-all flex items-center justify-between ${
+            <button
+              type="button"
+              onClick={() => handleSelectHotkey('CtrlSpace')}
+              className={`w-full text-left p-4 rounded-2xl border cursor-pointer transition-colors flex items-center justify-between gap-3 ${
                 selectedHotkey === 'CtrlSpace'
-                  ? 'bg-wf-amber/10 border-wf-amber/40 shadow-[0_0_15px_rgba(255,160,36,0.15)]'
-                  : 'bg-white/[0.03] border-white/10 hover:border-white/20'
+                  ? 'bg-teal-500/10 border-teal-600/35 dark:border-teal-400/35'
+                  : 'bg-yap-input-bg border-yap-input-border hover:bg-yap-card-hover'
               }`}
             >
-              <div className="flex items-center gap-3">
-                <div className="flex gap-1">
-                  <kbd className="wf-kbd text-xs">Ctrl</kbd>
-                  <kbd className="wf-kbd text-xs">Space</kbd>
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex items-center gap-1 shrink-0">
+                  <kbd className={KBD_KEYCAP_CLASS}>Ctrl</kbd>
+                  <kbd className={KBD_KEYCAP_CLASS}>Space</kbd>
                 </div>
-                <div>
-                  <div className="text-xs font-semibold text-white">Control + Space</div>
-                  <div className="text-[10px] text-white/50">Universal shortcut avoiding Caps Lock modification entirely.</div>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-yap-text">Control + Space</div>
+                  <div className="text-[11px] text-yap-text-muted mt-0.5">
+                    Push-to-talk chord that leaves your Caps Lock state untouched.
+                  </div>
                 </div>
               </div>
-              {selectedHotkey === 'CtrlSpace' && <CheckCircle2 className="w-4 h-4 text-wf-amber" />}
-            </div>
+              {selectedHotkey === 'CtrlSpace' && (
+                <CheckCircle2 className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+              )}
+            </button>
           </div>
 
-          <button
-            onClick={() => setCurrentStep(3)}
-            className="w-full py-3 px-6 rounded-2xl bg-wf-amber hover:bg-wf-amber-deep text-black font-semibold text-xs transition-all shadow-[0_0_20px_rgba(255,160,36,0.3)] flex items-center justify-center gap-2"
-          >
-            Next: Audio Hardware Verification <ArrowRight className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setCurrentStep(1)}
+              className="px-4 py-3 rounded-2xl bg-yap-input-bg hover:bg-yap-card-hover border border-yap-input-border text-yap-text-muted hover:text-yap-text text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCurrentStep(3)}
+              className="flex-1 py-3 px-6 rounded-2xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-400 dark:hover:bg-teal-300 text-white dark:text-zinc-950 font-semibold text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>Next: Audio &amp; model setup</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 
-      {/* STEP 3: AUDIO HARDWARE & AI MODEL SETUP */}
+      {/* STEP 3: AUDIO HARDWARE & WHISPER MODEL SETUP */}
       {currentStep === 3 && (
         <div className="space-y-4">
           <div className="text-center space-y-1">
-            <h2 className="text-xl font-bold text-white">Audio & AI Speech Model Setup</h2>
-            <p className="text-xs text-white/50">Verify microphone capture and download your 100% offline Whisper model.</p>
+            <h2 className="text-xl font-bold text-yap-text">Audio &amp; Whisper model setup</h2>
+            <p className="text-xs text-yap-text-muted">
+              Verify WASAPI microphone capture and ready your 100% offline speech model.
+            </p>
           </div>
 
           {/* Audio WASAPI verification */}
-          <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/10 flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-xl bg-wf-amber/15 text-wf-amber">
+          <div className="p-3.5 rounded-2xl bg-yap-input-bg border border-yap-input-border flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="p-2 rounded-xl bg-teal-500/10 border border-teal-600/30 dark:border-teal-400/30 text-teal-700 dark:text-teal-400 shrink-0">
                 <Mic className="w-4 h-4" />
               </div>
-              <div>
-                <div className="text-xs font-medium text-white">Default Communications Microphone</div>
-                <div className="text-[10px] text-white/50">16,000 Hz • 32-bit Float Mono • MMCSS Pro Audio</div>
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-yap-text truncate">
+                  {context.settings.audioDevice || 'Default Communications Microphone'}
+                </div>
+                <div className="text-[11px] text-yap-text-muted font-mono tabular-nums">
+                  16,000 Hz • 32-bit float mono • MMCSS Pro Audio
+                </div>
               </div>
             </div>
-            <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-mono text-[10px]">
+            <span className="px-2 py-0.5 rounded-full bg-teal-500/10 border border-teal-600/30 dark:border-teal-400/30 text-teal-700 dark:text-teal-400 font-medium text-[11px] shrink-0">
               Ready
             </span>
           </div>
 
-          {/* AI Model Setup Card */}
-          <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/10 space-y-3.5 relative overflow-hidden">
-            {/* Header: Model title & badges */}
+          {/* Whisper Model Setup Card */}
+          <div className="p-4 rounded-2xl bg-yap-input-bg border border-yap-input-border space-y-3.5">
+            {/* Header: Dynamic model title & status */}
             <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-sky-500/15 text-sky-400 border border-sky-500/25">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="p-2 rounded-xl bg-teal-500/10 text-teal-700 dark:text-teal-400 border border-teal-600/30 dark:border-teal-400/30 shrink-0">
                   <Cpu className="w-4 h-4" />
                 </div>
-                <div>
-                  <div className="text-xs font-semibold text-white flex items-center gap-1.5">
-                    <span>Whisper Base (English)</span>
-                    <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[9px] font-medium border border-amber-500/30">
-                      Recommended
-                    </span>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-yap-text flex items-center gap-1.5 flex-wrap">
+                    <span>{activeModel ? formatModelTitle(activeModel.name) : 'Whisper Base (English)'}</span>
+                    {activeModel?.id === 'base.en' && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-teal-500/10 text-teal-700 dark:text-teal-400 text-[10px] font-medium border border-teal-600/30 dark:border-teal-400/30">
+                        Recommended
+                      </span>
+                    )}
                   </div>
-                  <div className="text-[10px] text-white/50 mt-0.5 flex items-center gap-2 font-mono">
-                    <span>148 MB</span>
-                    <span>•</span>
-                    <span className="text-emerald-400">100% Offline Speech Recognition</span>
+                  <div className="text-[11px] text-yap-text-muted mt-0.5 flex items-center gap-2 font-mono tabular-nums flex-wrap">
+                    <span>{activeModel?.size_mb ?? 148} MB</span>
+                    <span aria-hidden="true">•</span>
+                    <span className="font-sans text-teal-700 dark:text-teal-400">
+                      100% offline speech recognition
+                    </span>
                   </div>
                 </div>
               </div>
 
-              {/* Status Badge */}
               {activeModel?.installed ? (
-                <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-[10px] font-semibold shrink-0">
+                <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-teal-500/10 border border-teal-600/30 dark:border-teal-400/30 text-teal-700 dark:text-teal-400 text-[10px] font-semibold shrink-0">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>✓ Model Ready • 100% Offline Speech Active</span>
+                  <span>Ready</span>
                 </div>
               ) : isDownloading ? (
-                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-500/30 text-amber-300 text-[10px] font-medium shrink-0 animate-pulse">
+                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-teal-500/10 border border-teal-600/30 dark:border-teal-400/30 text-teal-700 dark:text-teal-400 text-[10px] font-mono tabular-nums font-semibold shrink-0">
                   <Loader2 className="w-3 h-3 animate-spin" />
-                  <span>Downloading... {percent}%</span>
+                  <span>{percent}%</span>
                 </div>
               ) : (
-                <div className="px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400 text-[10px] font-mono shrink-0">
-                  Not Installed
+                <div className="px-2.5 py-1 rounded-full bg-yap-card border border-yap-border text-yap-text-dim text-[10px] font-medium shrink-0">
+                  Not installed
                 </div>
               )}
             </div>
 
-            {/* Model Architecture / Engine Spec Info */}
-            <div className="p-2.5 rounded-xl bg-black/40 border border-white/5 flex items-center justify-between text-[10px] text-white/60">
-              <span className="flex items-center gap-1">
-                <HardDrive className="w-3 h-3 text-sky-400" />
-                <span>Format: ggml-base.en.bin (16-bit Float Quantized)</span>
+            {/* Dynamic Model Format Spec Strip */}
+            <div className="p-2.5 rounded-xl bg-yap-card border border-yap-border flex items-center justify-between gap-2 text-[11px] text-yap-text-muted">
+              <span className="flex items-center gap-1.5 min-w-0 truncate">
+                <HardDrive className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                <span className="truncate font-mono">
+                  {activeModel?.filename ?? 'ggml-base.en.bin'}
+                </span>
               </span>
-              <span className="text-sky-300 font-mono">AVX2 / Vulkan Native</span>
+              <span className="font-mono text-[10px] text-yap-text shrink-0">
+                whisper.cpp GGML
+              </span>
             </div>
 
             {/* Model Selector Tabs */}
@@ -259,88 +419,112 @@ export const OnboardingWizard: React.FC<{ onComplete: () => void }> = ({ onCompl
               {context.models.map((m) => (
                 <button
                   key={m.id}
+                  type="button"
                   disabled={isDownloading}
                   onClick={() => {
                     setSelectedModelId(m.id);
                     hudStateMachine.setActiveModel(m.id);
                   }}
-                  className={`px-2.5 py-2 rounded-xl text-left transition-all border ${
+                  className={`px-2.5 py-2 rounded-xl text-left transition-colors border cursor-pointer disabled:opacity-60 ${
                     selectedModelId === m.id
-                      ? 'bg-white/10 border-amber-400/50 shadow-sm'
-                      : 'bg-white/[0.02] border-white/5 hover:border-white/15 text-white/60'
+                      ? 'bg-yap-card border-teal-600/40 dark:border-teal-400/40 text-yap-text shadow-sm'
+                      : 'bg-yap-card border-yap-border hover:bg-yap-card-hover text-yap-text-muted'
                   }`}
                 >
-                  <div className="text-[11px] font-medium text-white truncate">{m.name.split('•')[0].trim()}</div>
-                  <div className="text-[9px] text-white/40 font-mono mt-0.5 flex items-center justify-between">
+                  <div className="text-[11px] font-medium text-yap-text truncate">
+                    {formatModelTitle(m.name)}
+                  </div>
+                  <div className="text-[10px] text-yap-text-dim font-mono tabular-nums mt-0.5 flex items-center justify-between">
                     <span>{m.size_mb} MB</span>
-                    {m.installed && <span className="text-emerald-400">Ready</span>}
+                    {m.installed && (
+                      <span className="font-sans text-teal-700 dark:text-teal-400 font-medium">
+                        Ready
+                      </span>
+                    )}
                   </div>
                 </button>
               ))}
             </div>
 
+            {/* Error Alert */}
+            {context.modelError && !isDownloading && (
+              <div
+                role="alert"
+                className="p-2.5 rounded-xl bg-red-500/10 border border-red-600/30 dark:border-red-400/30 flex items-center gap-2 text-[11px] text-red-700 dark:text-red-400"
+              >
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{context.modelError}</span>
+              </div>
+            )}
+
             {/* Live Progress Bar when downloading */}
             {isDownloading && (
-              <div className="space-y-2 p-3 rounded-xl bg-black/50 border border-amber-500/30 animate-fade-in">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-semibold text-amber-300 flex items-center gap-1.5">
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                    <span>Downloading {progress?.model_name || 'AI Model'}</span>
-                  </span>
-                  <div className="flex items-center gap-2 font-mono text-[10px]">
-                    <span className="text-sky-400 font-bold">{progress?.speed_mbps || 12.4} MB/s</span>
-                    <span className="text-white/60">
-                      {((progress?.downloaded_bytes || 0) / (1024 * 1024)).toFixed(1)} MB / {((progress?.total_bytes || 0) / (1024 * 1024)).toFixed(1)} MB
+              <div className="space-y-2 p-3 rounded-xl bg-yap-card border border-teal-600/35 dark:border-teal-400/35 animate-fade-in">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-semibold text-yap-text flex items-center gap-1.5 min-w-0 truncate">
+                    <Loader2 className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 animate-spin shrink-0" />
+                    <span className="truncate">
+                      Downloading {progress?.model_name ?? activeModel?.name ?? 'Whisper model'}
                     </span>
-                    <span className="text-amber-400 font-bold ml-1">{percent}%</span>
+                  </span>
+                  <div className="flex items-center gap-2 font-mono tabular-nums text-[10px] shrink-0">
+                    <span className="text-teal-700 dark:text-teal-400 font-semibold">
+                      {(progress?.speed_mbps ?? 0).toFixed(1)} MB/s
+                    </span>
+                    <span className="text-yap-text-muted">
+                      {downloadedMb} / {totalMb} MB
+                    </span>
+                    <span className="text-yap-text font-semibold">{percent}%</span>
                   </div>
                 </div>
 
-                {/* Animated gradient progress bar */}
-                <div className="w-full h-2.5 bg-black/60 rounded-full overflow-hidden border border-white/10 relative">
+                {/* Signal Mint Progress Bar */}
+                <div className="w-full h-2 bg-yap-input-bg rounded-full overflow-hidden border border-yap-border">
                   <div
-                    className="h-full bg-gradient-to-r from-amber-500 via-orange-400 to-amber-300 rounded-full transition-all duration-150 relative overflow-hidden"
+                    className="h-full bg-teal-600 dark:bg-teal-400 rounded-full transition-all duration-150"
                     style={{ width: `${percent}%` }}
-                  >
-                    <div className="absolute inset-0 bg-white/20 animate-pulse" />
-                  </div>
+                  />
                 </div>
 
-                <div className="flex justify-end pt-1">
+                <div className="flex justify-end pt-0.5">
                   <button
+                    type="button"
                     onClick={() => hudStateMachine.cancelModelDownload()}
-                    className="flex items-center gap-1 text-[10px] text-red-400 hover:text-red-300 transition-colors cursor-pointer"
+                    className="flex items-center gap-1 text-[11px] text-red-700 dark:text-red-400 hover:underline transition-colors cursor-pointer"
                   >
-                    <XCircle className="w-3 h-3" />
-                    <span>Cancel Download</span>
+                    <XCircle className="w-3.5 h-3.5" />
+                    <span>Cancel download</span>
                   </button>
                 </div>
               </div>
             )}
 
-            {/* Download Action Buttons */}
+            {/* Download / Re-verify Action Controls */}
             {!isDownloading && (
-              <div className="flex items-center gap-2 pt-1">
+              <div className="pt-0.5">
                 {!activeModel?.installed ? (
                   <button
+                    type="button"
                     onClick={() => hudStateMachine.startModelDownload(selectedModelId)}
-                    className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-semibold text-xs transition-all shadow-[0_0_15px_rgba(255,160,36,0.3)] flex items-center justify-center gap-2 cursor-pointer"
+                    className="w-full py-2.5 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-400 dark:hover:bg-teal-300 text-white dark:text-zinc-950 font-semibold text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer font-mono tabular-nums"
                   >
-                    <Download className="w-3.5 h-3.5 stroke-[2.5]" />
-                    <span>Download & Install AI Model ({activeModel?.size_mb || 148} MB)</span>
+                    <Download className="w-3.5 h-3.5 stroke-[2.2]" />
+                    <span className="font-sans">Download &amp; install</span>
+                    <span>({activeModel?.size_mb ?? 148} MB)</span>
                   </button>
                 ) : (
-                  <div className="w-full flex items-center justify-between p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs">
-                    <span className="text-emerald-400 text-[11px] flex items-center gap-1.5 font-medium">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                      Model loaded into system memory. Zero cloud latency.
+                  <div className="w-full flex items-center justify-between gap-2 p-2.5 rounded-xl bg-teal-500/10 border border-teal-600/30 dark:border-teal-400/30 text-xs">
+                    <span className="text-teal-700 dark:text-teal-400 text-[11px] flex items-center gap-1.5 font-medium">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>Model verified locally. Zero cloud latency.</span>
                     </span>
                     <button
+                      type="button"
                       onClick={() => hudStateMachine.startModelDownload(selectedModelId)}
-                      className="text-[10px] text-white/50 hover:text-white flex items-center gap-1 underline transition-colors cursor-pointer"
-                      title="Re-download model file"
+                      className="text-[11px] text-yap-text-muted hover:text-yap-text flex items-center gap-1 underline transition-colors cursor-pointer shrink-0"
+                      title="Re-verify or re-download model weights"
                     >
-                      <RefreshCw className="w-2.5 h-2.5" />
+                      <RefreshCw className="w-3 h-3" />
                       <span>Re-verify</span>
                     </button>
                   </div>
@@ -349,161 +533,283 @@ export const OnboardingWizard: React.FC<{ onComplete: () => void }> = ({ onCompl
             )}
           </div>
 
-          {/* Stepper Navigation Button */}
-          <button
-            onClick={() => {
-              if (!activeModel?.installed && !isDownloading) {
-                hudStateMachine.startModelDownload(selectedModelId);
-              } else {
-                setCurrentStep(4);
-              }
-            }}
-            disabled={isDownloading}
-            className={`w-full py-3 px-6 rounded-2xl font-semibold text-xs transition-all flex items-center justify-center gap-2 ${
-              isDownloading
-                ? 'bg-zinc-800 text-zinc-500 cursor-not-allowed'
-                : activeModel?.installed
-                ? 'bg-wf-amber hover:bg-wf-amber-deep text-black shadow-[0_0_20px_rgba(255,160,36,0.3)] cursor-pointer'
-                : 'bg-white/10 hover:bg-white/20 text-white border border-white/10 cursor-pointer'
-            }`}
-          >
-            {isDownloading ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Downloading Speech Model ({percent}%)...</span>
-              </>
-            ) : activeModel?.installed ? (
-              <>
-                <span>Next: Try Interactive Dictation</span>
-                <ArrowRight className="w-4 h-4" />
-              </>
-            ) : (
-              <>
-                <Download className="w-4 h-4" />
-                <span>Download Model to Continue</span>
-              </>
-            )}
-          </button>
+          {/* Stepper Navigation */}
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setCurrentStep(2)}
+              disabled={isDownloading}
+              className="px-4 py-3 rounded-2xl bg-yap-input-bg hover:bg-yap-card-hover border border-yap-input-border text-yap-text-muted hover:text-yap-text text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (!activeModel?.installed && !isDownloading) {
+                  hudStateMachine.startModelDownload(selectedModelId);
+                } else {
+                  setCurrentStep(4);
+                }
+              }}
+              disabled={isDownloading}
+              className={`flex-1 py-3 px-6 rounded-2xl font-semibold text-xs transition-colors flex items-center justify-center gap-2 ${
+                isDownloading
+                  ? 'bg-yap-input-bg text-yap-text-dim border border-yap-input-border cursor-not-allowed'
+                  : activeModel?.installed
+                  ? 'bg-teal-700 hover:bg-teal-800 dark:bg-teal-400 dark:hover:bg-teal-300 text-white dark:text-zinc-950 cursor-pointer'
+                  : 'bg-yap-input-bg hover:bg-yap-card-hover text-yap-text border border-yap-border cursor-pointer'
+              }`}
+            >
+              {isDownloading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span className="font-mono tabular-nums">Downloading model ({percent}%)...</span>
+                </>
+              ) : activeModel?.installed ? (
+                <>
+                  <span>Next: Interactive practice</span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              ) : (
+                <>
+                  <Download className="w-4 h-4" />
+                  <span>Download model to continue</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       )}
 
       {/* STEP 4: INTERACTIVE PRACTICE PLAYGROUND */}
       {currentStep === 4 && (
-        <div className="space-y-6">
+        <div className="space-y-5">
           <div className="text-center space-y-1">
-            <h2 className="text-xl font-bold text-white">Interactive Practice</h2>
-            <p className="text-xs text-white/50">Experience the live waveform and smart disfluency cleanup.</p>
+            <h2 className="text-xl font-bold text-yap-text">Interactive practice</h2>
+            <p className="text-xs text-yap-text-muted">
+              Preview the acoustic waveform bay and Tier-1 spoken punctuation cleanup.
+            </p>
           </div>
 
-          {/* Interactive Recording Area */}
-          <div className="p-5 rounded-2xl bg-white/[0.03] border border-white/10 space-y-4 text-center">
-            <div className="flex items-center justify-center">
-              <div className={`p-4 rounded-full transition-all ${isTestRecording ? 'bg-wf-amber/20 shadow-[0_0_25px_#FFA024]' : 'bg-white/5'}`}>
-                <DynamicWaveformCanvas
-                  isRecording={isTestRecording}
-                  frequencyBands={mockFrequencyBands}
-                  width={180}
-                  height={28}
+          <div className="p-4 sm:p-5 rounded-2xl bg-yap-input-bg border border-yap-input-border space-y-4">
+            {/* Obsidian Acoustic Bay for high-contrast DynamicWaveformCanvas */}
+            <div className="flex flex-col items-center justify-center gap-2 px-5 py-4 rounded-xl bg-zinc-950 border border-yap-border">
+              <div className="flex items-center gap-2 text-[11px] font-mono text-zinc-400">
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    isTestRecording ? 'bg-red-500 animate-pulse' : 'bg-teal-400'
+                  }`}
+                  aria-hidden="true"
                 />
+                <span>
+                  {isTestRecording ? 'Sampling acoustic waveform...' : 'Obsidian Acoustic Bay ready'}
+                </span>
               </div>
+              <DynamicWaveformCanvas
+                isRecording={isTestRecording}
+                frequencyBands={mockFrequencyBands}
+                width={220}
+                height={32}
+              />
             </div>
 
-            <div className="space-y-2">
+            {/* Editable sample phrase to test real Tier-1 normalizer */}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="yap-onboarding-practice-input"
+                className="block text-[11px] font-medium text-yap-text-muted"
+              >
+                Sample spoken transcript (try editing words, fillers, or &ldquo;comma&rdquo; / &ldquo;period&rdquo;)
+              </label>
+              <textarea
+                id="yap-onboarding-practice-input"
+                rows={2}
+                value={practiceInput}
+                onChange={(e) => setPracticeInput(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-yap-card border border-yap-border text-xs text-yap-text placeholder:text-yap-text-dim focus:outline-none resize-none select-text"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-2">
               <button
+                type="button"
                 onClick={runPracticeRecording}
                 disabled={isTestRecording}
-                className={`px-5 py-2.5 rounded-full text-xs font-semibold transition-all ${
+                className={`px-4 py-2 rounded-full text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
                   isTestRecording
-                    ? 'bg-red-500 text-white animate-pulse'
-                    : 'bg-white/10 hover:bg-white/20 text-white border border-white/10'
+                    ? 'bg-red-600 text-white animate-pulse cursor-wait'
+                    : 'bg-teal-700 hover:bg-teal-800 dark:bg-teal-400 dark:hover:bg-teal-300 text-white dark:text-zinc-950'
                 }`}
               >
-                {isTestRecording ? 'Recording Sample Audio...' : 'Click to Test Voice Input'}
+                <Mic className="w-3.5 h-3.5" />
+                <span>
+                  {isTestRecording ? 'Simulating voice capture...' : 'Run sample voice cleanup'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleInstantCleanup}
+                className="px-3.5 py-2 rounded-full text-xs font-medium bg-yap-card hover:bg-yap-card-hover text-yap-text border border-yap-border transition-colors cursor-pointer"
+              >
+                Normalize text now
               </button>
             </div>
 
             {/* Output Transcript */}
             {playgroundOutput && (
-              <div className="p-3.5 rounded-xl bg-black/40 border border-emerald-500/30 text-left animate-fade-in space-y-1">
-                <span className="text-[10px] font-mono text-emerald-400">POLISHED OUTPUT:</span>
-                <p className="text-xs text-white/90 leading-relaxed font-sans">{playgroundOutput}</p>
+              <div className="p-3.5 rounded-xl bg-teal-500/10 border border-teal-600/30 dark:border-teal-400/30 text-left animate-fade-in space-y-1">
+                <div className="text-[11px] font-medium text-teal-700 dark:text-teal-400">
+                  Polished output
+                </div>
+                <p className="text-xs text-yap-text leading-relaxed select-text">
+                  {playgroundOutput}
+                </p>
               </div>
             )}
           </div>
 
-          <button
-            onClick={() => setCurrentStep(5)}
-            className="w-full py-3 px-6 rounded-2xl bg-wf-amber hover:bg-wf-amber-deep text-black font-semibold text-xs transition-all shadow-[0_0_20px_rgba(255,160,36,0.3)] flex items-center justify-center gap-2"
-          >
-            Next: Review Privacy Guarantees <ArrowRight className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                clearPracticeTimers();
+                setIsTestRecording(false);
+                setMockFrequencyBands(IDLE_BANDS);
+                setCurrentStep(3);
+              }}
+              className="px-4 py-3 rounded-2xl bg-yap-input-bg hover:bg-yap-card-hover border border-yap-input-border text-yap-text-muted hover:text-yap-text text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                clearPracticeTimers();
+                setIsTestRecording(false);
+                setMockFrequencyBands(IDLE_BANDS);
+                setCurrentStep(5);
+              }}
+              className="flex-1 py-3 px-6 rounded-2xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-400 dark:hover:bg-teal-300 text-white dark:text-zinc-950 font-semibold text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>Next: Review privacy guarantees</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 
-      {/* STEP 5: PRIVACY CONTROLS */}
+      {/* STEP 5: PRIVACY GUARANTEES */}
       {currentStep === 5 && (
         <div className="space-y-6">
           <div className="text-center space-y-1">
-            <h2 className="text-xl font-bold text-white">Zero-Trust Local Privacy</h2>
-            <p className="text-xs text-white/50">Your voice and dictations never leave your machine.</p>
+            <h2 className="text-xl font-bold text-yap-text">Zero-trust local privacy</h2>
+            <p className="text-xs text-yap-text-muted">
+              Your voice and dictations never leave your Windows device.
+            </p>
           </div>
 
           <div className="space-y-2.5">
             {[
               {
-                title: '100% Offline Model Execution',
-                desc: 'Whisper.cpp processes speech entirely in RAM with zero outbound cloud network sockets.',
+                title: '100% offline model execution',
+                desc: 'whisper.cpp processes speech strictly in local RAM with zero outbound audio sockets.',
               },
               {
-                title: 'UI Automation Password Guard',
-                desc: 'Context inspection strictly halts whenever active element is a password field (IsPassword=true).',
+                title: 'UI Automation password guard',
+                desc: 'Context inspection halts automatically whenever the active control is a password field (IsPassword=true).',
               },
               {
-                title: 'Process Denylist Protection',
-                desc: 'Automatic disabling when focused on password managers (1Password, Bitwarden) and banking apps.',
+                title: 'Process denylist protection',
+                desc: 'Automatic safeguards prevent context reading inside password managers such as 1Password and Bitwarden.',
               },
-            ].map((p, idx) => (
-              <div key={idx} className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/5 flex items-start gap-3">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+            ].map((item) => (
+              <div
+                key={item.title}
+                className="p-3.5 rounded-2xl bg-yap-input-bg border border-yap-input-border flex items-start gap-3"
+              >
+                <CheckCircle2 className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
                 <div>
-                  <div className="text-xs font-semibold text-white">{p.title}</div>
-                  <div className="text-[10px] text-white/50 leading-relaxed">{p.desc}</div>
+                  <div className="text-xs font-semibold text-yap-text">{item.title}</div>
+                  <div className="text-[11px] text-yap-text-muted leading-relaxed mt-0.5">
+                    {item.desc}
+                  </div>
                 </div>
               </div>
             ))}
           </div>
 
-          <button
-            onClick={() => setCurrentStep(6)}
-            className="w-full py-3 px-6 rounded-2xl bg-wf-amber hover:bg-wf-amber-deep text-black font-semibold text-xs transition-all shadow-[0_0_20px_rgba(255,160,36,0.3)] flex items-center justify-center gap-2"
-          >
-            Finish & Launch yap <ArrowRight className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setCurrentStep(4)}
+              className="px-4 py-3 rounded-2xl bg-yap-input-bg hover:bg-yap-card-hover border border-yap-input-border text-yap-text-muted hover:text-yap-text text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCurrentStep(6)}
+              className="flex-1 py-3 px-6 rounded-2xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-400 dark:hover:bg-teal-300 text-white dark:text-zinc-950 font-semibold text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>Finish &amp; prepare Yap</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 
-      {/* STEP 6: READY TO FLOW */}
+      {/* STEP 6: READY TO DICTATE */}
       {currentStep === 6 && (
         <div className="text-center space-y-6">
-          <div className="inline-flex p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 shadow-[0_0_20px_rgba(79,191,120,0.25)]">
-            <CheckCircle2 className="w-8 h-8 text-emerald-400" />
+          <div className="inline-flex p-4 rounded-2xl bg-teal-500/10 border border-teal-600/35 dark:border-teal-400/35 text-teal-700 dark:text-teal-400">
+            <CheckCircle2 className="w-8 h-8" />
           </div>
 
-          <div className="space-y-1">
-            <h2 className="text-2xl font-bold text-white">You're Ready to Flow</h2>
-            <p className="text-xs text-white/60 max-w-sm mx-auto">
-              Hold <kbd className="wf-kbd">{selectedHotkey === 'CapsLock' ? 'Caps Lock' : 'Ctrl + Space'}</kbd> anytime anywhere in Windows to dictate effortlessly.
+          <div className="space-y-2">
+            <h2 className="text-2xl font-bold text-yap-text">You&apos;re ready to dictate</h2>
+            <p className="text-xs text-yap-text-muted max-w-sm mx-auto leading-relaxed">
+              Hold{' '}
+              {selectedHotkey === 'CapsLock' ? (
+                <kbd className={KBD_KEYCAP_CLASS}>Caps Lock</kbd>
+              ) : (
+                <span className="inline-flex items-center gap-1 align-middle">
+                  <kbd className={KBD_KEYCAP_CLASS}>Ctrl</kbd>
+                  <span className="text-yap-text-dim">+</span>
+                  <kbd className={KBD_KEYCAP_CLASS}>Space</kbd>
+                </span>
+              )}{' '}
+              anywhere in Windows to speak and insert clean text directly at your cursor.
             </p>
           </div>
 
-          <button
-            onClick={onComplete}
-            className="w-full py-3.5 px-6 rounded-2xl bg-wf-emerald hover:bg-emerald-600 text-black font-semibold text-xs transition-all shadow-[0_0_25px_rgba(79,191,120,0.35)] flex items-center justify-center gap-2"
-          >
-            Start Dictating Now
-          </button>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setCurrentStep(5)}
+              className="px-4 py-3.5 rounded-2xl bg-yap-input-bg hover:bg-yap-card-hover border border-yap-input-border text-yap-text-muted hover:text-yap-text text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back</span>
+            </button>
+            <button
+              type="button"
+              onClick={onComplete}
+              className="flex-1 py-3.5 px-6 rounded-2xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-400 dark:hover:bg-teal-300 text-white dark:text-zinc-950 font-semibold text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>Start dictating now</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
     </div>
   );
 };
+
+export default OnboardingWizard;

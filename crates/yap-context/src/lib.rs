@@ -22,8 +22,9 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern,
-    TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, TextUnit_Character,
-    UIA_IsPasswordPropertyId, UIA_TextPatternId,
+    IUIAutomationValuePattern, TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start,
+    TextUnit_Character, UIA_ControlTypePropertyId, UIA_IsEnabledPropertyId,
+    UIA_IsPasswordPropertyId, UIA_NamePropertyId, UIA_TextPatternId, UIA_ValuePatternId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowThreadProcessId, SendMessageTimeoutW, SMTO_ABORTIFHUNG,
@@ -38,6 +39,14 @@ pub const SENSITIVE_PROCESS_DENYLIST: &[&str] = &[
     "bitwarden.exe",
     "keepass.exe",
     "credentialuibroker.exe",
+    "dashlane.exe",
+    "lastpass.exe",
+    "roboform.exe",
+    "keeper.exe",
+    "enpass.exe",
+    "nordpass.exe",
+    "protonpass.exe",
+    "authy.exe",
 ];
 
 /// Checks if an executable name or path matches any binary in the sensitive denylist.
@@ -92,7 +101,11 @@ pub enum AppCategory {
 }
 
 /// Complete captured metadata snapshot of the active window.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct WindowContext {
     pub hwnd: usize,
     pub process_id: u32,
@@ -101,28 +114,77 @@ pub struct WindowContext {
     pub window_title: String,
     pub category: AppCategory,
     pub preceding_text: Option<String>,
+    #[serde(default)]
+    pub after_text: Option<String>,
     pub selected_text: Option<String>,
     pub has_selection: bool,
     pub is_elevated: bool,
+    #[serde(default = "default_true")]
+    pub is_editable: bool,
+    #[serde(default)]
+    pub focused_element_hash: u64,
+}
+
+impl Default for WindowContext {
+    fn default() -> Self {
+        Self {
+            hwnd: 0,
+            process_id: 0,
+            executable_name: String::new(),
+            full_binary_path: String::new(),
+            window_title: String::new(),
+            category: AppCategory::default(),
+            preceding_text: None,
+            after_text: None,
+            selected_text: None,
+            has_selection: false,
+            is_elevated: false,
+            is_editable: true,
+            focused_element_hash: 0,
+        }
+    }
 }
 
 impl WindowContext {
     /// Merges caret inspection results into this window context snapshot.
     pub fn with_caret_context(mut self, caret: CaretContext) -> Self {
         self.preceding_text = caret.preceding_text;
+        self.after_text = caret.after_text;
         self.selected_text = caret.selected_text;
         self.has_selection = caret.has_selection;
+        self.is_editable = caret.is_editable;
+        self.focused_element_hash = caret.focused_element_hash;
         self
     }
 }
 
 /// Context extracted from the active focus / caret via Windows UI Automation.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CaretContext {
     pub preceding_text: Option<String>,
+    #[serde(default)]
+    pub after_text: Option<String>,
     pub selected_text: Option<String>,
     pub has_selection: bool,
     pub is_password: bool,
+    #[serde(default = "default_true")]
+    pub is_editable: bool,
+    #[serde(default)]
+    pub focused_element_hash: u64,
+}
+
+impl Default for CaretContext {
+    fn default() -> Self {
+        Self {
+            preceding_text: None,
+            after_text: None,
+            selected_text: None,
+            has_selection: false,
+            is_password: false,
+            is_editable: true,
+            focused_element_hash: 0,
+        }
+    }
 }
 
 pub struct ActiveWindowDetector;
@@ -156,10 +218,8 @@ impl ActiveWindowDetector {
             full_binary_path,
             window_title,
             category,
-            preceding_text: None,
-            selected_text: None,
-            has_selection: false,
             is_elevated,
+            ..Default::default()
         })
     }
 
@@ -272,9 +332,18 @@ impl ActiveWindowDetector {
         // 1. Code Editors & IDEs
         if exe_lower.contains("code.exe")
             || exe_lower.contains("cursor.exe")
+            || exe_lower.contains("windsurf.exe")
+            || exe_lower.contains("antigravity.exe")
+            || exe_lower.contains("zed.exe")
             || exe_lower.contains("idea64.exe")
             || exe_lower.contains("pycharm64.exe")
+            || exe_lower.contains("rider64.exe")
+            || exe_lower.contains("clion64.exe")
+            || exe_lower.contains("goland64.exe")
+            || exe_lower.contains("webstorm64.exe")
+            || exe_lower.contains("rustrover64.exe")
             || exe_lower.contains("sublime_text.exe")
+            || exe_lower.contains("notepad++.exe")
             || exe_lower.contains("devenv.exe")
             || exe_lower.contains("nvim")
         {
@@ -283,12 +352,18 @@ impl ActiveWindowDetector {
 
         // 2. Terminals & Shells
         if exe_lower.contains("windowsterminal.exe")
+            || exe_lower.contains("wt.exe")
             || exe_lower.contains("powershell.exe")
+            || exe_lower.contains("pwsh.exe")
             || exe_lower.contains("cmd.exe")
             || exe_lower.contains("alacritty.exe")
             || exe_lower.contains("wezterm")
             || exe_lower.contains("mintty.exe")
             || exe_lower.contains("bash.exe")
+            || exe_lower.contains("git-bash.exe")
+            || exe_lower.contains("hyper.exe")
+            || exe_lower.contains("tabby.exe")
+            || exe_lower.contains("kitty.exe")
         {
             return AppCategory::Terminal;
         }
@@ -297,9 +372,12 @@ impl ActiveWindowDetector {
         if exe_lower.contains("slack.exe")
             || exe_lower.contains("discord.exe")
             || exe_lower.contains("teams.exe")
+            || exe_lower.contains("ms-teams.exe")
             || exe_lower.contains("whatsapp.exe")
             || exe_lower.contains("telegram.exe")
             || exe_lower.contains("signal.exe")
+            || exe_lower.contains("zoom.exe")
+            || exe_lower.contains("mattermost.exe")
         {
             return AppCategory::ChatCollaboration;
         }
@@ -307,9 +385,14 @@ impl ActiveWindowDetector {
         // 4. Documents & Emails
         if exe_lower.contains("winword.exe")
             || exe_lower.contains("outlook.exe")
+            || exe_lower.contains("olk.exe")
+            || exe_lower.contains("thunderbird.exe")
+            || exe_lower.contains("onenote.exe")
             || exe_lower.contains("notion.exe")
             || exe_lower.contains("obsidian.exe")
+            || exe_lower.contains("typora.exe")
             || exe_lower.contains("notepad.exe")
+            || exe_lower.contains("wordpad.exe")
         {
             return AppCategory::DocumentEmail;
         }
@@ -319,9 +402,25 @@ impl ActiveWindowDetector {
             || exe_lower.contains("msedge.exe")
             || exe_lower.contains("firefox.exe")
             || exe_lower.contains("brave.exe")
+            || exe_lower.contains("arc.exe")
+            || exe_lower.contains("vivaldi.exe")
+            || exe_lower.contains("opera.exe")
+            || exe_lower.contains("waterfox.exe")
         {
-            if title_lower.contains("gmail") || title_lower.contains("outlook") {
+            if title_lower.contains("gmail")
+                || title_lower.contains("outlook")
+                || title_lower.contains("proton mail")
+                || title_lower.contains("google docs")
+                || title_lower.contains("notion")
+            {
                 return AppCategory::DocumentEmail;
+            }
+            if title_lower.contains("slack")
+                || title_lower.contains("discord")
+                || title_lower.contains("teams")
+                || title_lower.contains("whatsapp")
+            {
+                return AppCategory::ChatCollaboration;
             }
             if title_lower.contains("github")
                 || title_lower.contains("gitlab")
@@ -389,6 +488,118 @@ impl ActiveWindowDetector {
         rx
     }
 
+    /// Reads up to `max_chars` from the currently focused UI element's text buffer
+    /// (for post-paste edit observation and local dictionary auto-learning).
+    /// Returns `None` for password fields or inaccessible elements.
+    pub fn read_focused_text_snapshot(max_chars: usize) -> Option<String> {
+        let (tx, rx) = crossbeam::channel::bounded(1);
+        std::thread::Builder::new()
+            .name("yap-uia-snapshot".into())
+            .spawn(move || {
+                let text = unsafe { Self::extract_uia_text_snapshot_internal(max_chars) };
+                let _ = tx.send(text);
+            })
+            .ok()?;
+
+        rx.recv_timeout(std::time::Duration::from_millis(120)).ok().flatten()
+    }
+
+    /// Computes whether the focused UIA element is enabled and non-read-only.
+    unsafe fn is_focused_element_editable(element: &IUIAutomationElement) -> bool {
+        if let Ok(enabled) = element.CurrentIsEnabled() {
+            if !enabled.as_bool() {
+                return false;
+            }
+        } else if let Ok(var) = element.GetCurrentPropertyValue(UIA_IsEnabledPropertyId) {
+            if let Ok(false) = bool::try_from(&var) {
+                return false;
+            }
+        }
+
+        if let Ok(pattern_obj) = element.GetCurrentPattern(UIA_ValuePatternId) {
+            if let Ok(val_pattern) = pattern_obj.cast::<IUIAutomationValuePattern>() {
+                if let Ok(ro) = val_pattern.CurrentIsReadOnly() {
+                    if ro.as_bool() {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        true
+    }
+
+    /// Computes a deterministic 64-bit FNV-1a fingerprint of focused element identity.
+    unsafe fn compute_focused_element_hash(element: &IUIAutomationElement) -> u64 {
+        let mut hash: u64 = 0xcbf29ce484222325;
+        let prime: u64 = 0x100000001b3;
+        let mix_bytes = |h: &mut u64, bytes: &[u8]| {
+            for &b in bytes {
+                *h ^= b as u64;
+                *h = h.wrapping_mul(prime);
+            }
+        };
+
+        if let Ok(ct_var) = element.GetCurrentPropertyValue(UIA_ControlTypePropertyId) {
+            if let Ok(ct) = i32::try_from(&ct_var) {
+                mix_bytes(&mut hash, &ct.to_le_bytes());
+            }
+        }
+        if let Ok(auto_id) = element.CurrentAutomationId() {
+            mix_bytes(&mut hash, auto_id.to_string().as_bytes());
+        }
+        if let Ok(name_var) = element.GetCurrentPropertyValue(UIA_NamePropertyId) {
+            mix_bytes(&mut hash, name_var.to_string().as_bytes());
+        }
+        hash
+    }
+
+    /// Reads full text snapshot (up to `max_chars`) from focused UIA element inside an MTA COM scope.
+    unsafe fn extract_uia_text_snapshot_internal(max_chars: usize) -> Option<String> {
+        if CoInitializeEx(None, COINIT_MULTITHREADED).is_err() {
+            return None;
+        }
+        let max_len = max_chars.clamp(16, 16_384) as i32;
+
+        let result = (|| {
+            let automation: IUIAutomation =
+                CoCreateInstance(&CUIAutomation, None, CLSCTX_ALL).ok()?;
+            let focused_element: IUIAutomationElement = automation.GetFocusedElement().ok()?;
+            if Self::is_focused_element_password(&focused_element) {
+                return None;
+            }
+
+            if let Ok(pattern_obj) = focused_element.GetCurrentPattern(UIA_TextPatternId) {
+                if let Ok(text_pattern) = pattern_obj.cast::<IUIAutomationTextPattern>() {
+                    if let Ok(doc_range) = text_pattern.DocumentRange() {
+                        if let Ok(bstr) = doc_range.GetText(max_len) {
+                            let s = bstr.to_string();
+                            if !s.is_empty() {
+                                return Some(s);
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let Ok(pattern_obj) = focused_element.GetCurrentPattern(UIA_ValuePatternId) {
+                if let Ok(val_pattern) = pattern_obj.cast::<IUIAutomationValuePattern>() {
+                    if let Ok(bstr) = val_pattern.CurrentValue() {
+                        let s = bstr.to_string();
+                        if !s.is_empty() {
+                            return Some(s.chars().take(max_chars).collect());
+                        }
+                    }
+                }
+            }
+
+            None
+        })();
+
+        CoUninitialize();
+        result
+    }
+
     /// Internal UI Automation query.
     ///
     /// # Safety and Resource Invariants
@@ -405,96 +616,134 @@ impl ActiveWindowDetector {
             let automation: IUIAutomation =
                 CoCreateInstance(&CUIAutomation, None, CLSCTX_ALL).ok()?;
             let focused_element: IUIAutomationElement = automation.GetFocusedElement().ok()?;
+            let focused_element_hash = Self::compute_focused_element_hash(&focused_element);
 
             // Check if focused element is a password field
             if Self::is_focused_element_password(&focused_element) {
                 return Some(CaretContext {
                     preceding_text: None,
+                    after_text: None,
                     selected_text: None,
                     has_selection: false,
                     is_password: true,
+                    is_editable: false,
+                    focused_element_hash,
                 });
             }
 
-            // Query text pattern
-            let pattern_obj = focused_element.GetCurrentPattern(UIA_TextPatternId).ok()?;
-            let text_pattern: IUIAutomationTextPattern = pattern_obj.cast().ok()?;
-
+            let is_editable = Self::is_focused_element_editable(&focused_element);
             let mut preceding_text = None;
+            let mut after_text = None;
             let mut selected_text = None;
             let mut has_selection = false;
 
-            if let Ok(selection_ranges) = text_pattern.GetSelection() {
-                let length = selection_ranges.Length().unwrap_or(0);
-                if length > 0 {
-                    if let Ok(range) = selection_ranges.GetElement(0) {
-                        // Check if range endpoints differ (i.e. active selection vs collapsed caret)
-                        let is_collapsed = range
-                            .CompareEndpoints(
-                                TextPatternRangeEndpoint_Start,
-                                &range,
-                                TextPatternRangeEndpoint_End,
-                            )
-                            .unwrap_or(0)
-                            == 0;
+            // Query text pattern if supported by the focused control
+            if let Ok(pattern_obj) = focused_element.GetCurrentPattern(UIA_TextPatternId) {
+                if let Ok(text_pattern) = pattern_obj.cast::<IUIAutomationTextPattern>() {
+                    if let Ok(selection_ranges) = text_pattern.GetSelection() {
+                        let length = selection_ranges.Length().unwrap_or(0);
+                        if length > 0 {
+                            if let Ok(range) = selection_ranges.GetElement(0) {
+                                // Check if range endpoints differ (i.e. active selection vs collapsed caret)
+                                let is_collapsed = range
+                                    .CompareEndpoints(
+                                        TextPatternRangeEndpoint_Start,
+                                        &range,
+                                        TextPatternRangeEndpoint_End,
+                                    )
+                                    .unwrap_or(0)
+                                    == 0;
 
-                        if !is_collapsed {
-                            // Text is actively selected by the user
-                            if let Ok(bstr) = range.GetText(512) {
-                                let s = bstr.to_string();
-                                if !s.is_empty() {
-                                    selected_text = Some(s);
-                                    has_selection = true;
-                                }
-                            }
+                                if !is_collapsed {
+                                    // Text is actively selected by the user
+                                    if let Ok(bstr) = range.GetText(512) {
+                                        let s = bstr.to_string();
+                                        if !s.is_empty() {
+                                            selected_text = Some(s);
+                                            has_selection = true;
+                                        }
+                                    }
 
-                            // Capture preceding context before the selection starts
-                            if let Ok(preceding_range) = range.Clone() {
-                                let _ = preceding_range.MoveEndpointByRange(
-                                    TextPatternRangeEndpoint_End,
-                                    &range,
-                                    TextPatternRangeEndpoint_Start,
-                                );
-                                let _ = preceding_range.MoveEndpointByUnit(
-                                    TextPatternRangeEndpoint_Start,
-                                    TextUnit_Character,
-                                    -128,
-                                );
-                                if let Ok(bstr) = preceding_range.GetText(128) {
-                                    let s = bstr.to_string();
-                                    if !s.is_empty() {
-                                        preceding_text = Some(s);
+                                    // Capture preceding context before the selection starts
+                                    if let Ok(preceding_range) = range.Clone() {
+                                        let _ = preceding_range.MoveEndpointByRange(
+                                            TextPatternRangeEndpoint_End,
+                                            &range,
+                                            TextPatternRangeEndpoint_Start,
+                                        );
+                                        let _ = preceding_range.MoveEndpointByUnit(
+                                            TextPatternRangeEndpoint_Start,
+                                            TextUnit_Character,
+                                            -128,
+                                        );
+                                        if let Ok(bstr) = preceding_range.GetText(128) {
+                                            let s = bstr.to_string();
+                                            if !s.is_empty() {
+                                                preceding_text = Some(s);
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    // Caret has no active selection (normal typing cursor).
+                                    // Clone range and move the start endpoint backwards to capture preceding text.
+                                    if let Ok(caret_range) = range.Clone() {
+                                        let _ = caret_range.MoveEndpointByUnit(
+                                            TextPatternRangeEndpoint_Start,
+                                            TextUnit_Character,
+                                            -128,
+                                        );
+                                        if let Ok(bstr) = caret_range.GetText(128) {
+                                            let s = bstr.to_string();
+                                            if !s.is_empty() {
+                                                preceding_text = Some(s);
+                                            }
+                                        }
                                     }
                                 }
-                            }
-                        } else {
-                            // Caret has no active selection (normal typing cursor).
-                            // Clone range and move the start endpoint backwards to capture preceding text.
-                            if let Ok(caret_range) = range.Clone() {
-                                let _ = caret_range.MoveEndpointByUnit(
-                                    TextPatternRangeEndpoint_Start,
-                                    TextUnit_Character,
-                                    -128,
-                                );
-                                if let Ok(bstr) = caret_range.GetText(128) {
-                                    let s = bstr.to_string();
-                                    if !s.is_empty() {
-                                        preceding_text = Some(s);
+
+                                // Capture forward context after the caret or selection end
+                                if let Ok(after_range) = range.Clone() {
+                                    let _ = after_range.MoveEndpointByRange(
+                                        TextPatternRangeEndpoint_Start,
+                                        &range,
+                                        TextPatternRangeEndpoint_End,
+                                    );
+                                    let _ = after_range.MoveEndpointByUnit(
+                                        TextPatternRangeEndpoint_End,
+                                        TextUnit_Character,
+                                        128,
+                                    );
+                                    if let Ok(bstr) = after_range.GetText(128) {
+                                        let s = bstr.to_string();
+                                        if !s.is_empty() {
+                                            after_text = Some(s);
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
-            }
 
-            // Fallback: document range if preceding text is still empty and no active selection
-            if preceding_text.is_none() && !has_selection {
-                if let Ok(doc_range) = text_pattern.DocumentRange() {
-                    if let Ok(bstr) = doc_range.GetText(128) {
+                    // Fallback: document range if preceding text is still empty and no active selection
+                    if preceding_text.is_none() && !has_selection {
+                        if let Ok(doc_range) = text_pattern.DocumentRange() {
+                            if let Ok(bstr) = doc_range.GetText(128) {
+                                let s = bstr.to_string();
+                                if !s.is_empty() {
+                                    preceding_text = Some(s);
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if let Ok(pattern_obj) = focused_element.GetCurrentPattern(UIA_ValuePatternId) {
+                if let Ok(val_pattern) = pattern_obj.cast::<IUIAutomationValuePattern>() {
+                    if let Ok(bstr) = val_pattern.CurrentValue() {
                         let s = bstr.to_string();
                         if !s.is_empty() {
-                            preceding_text = Some(s);
+                            let chars: Vec<char> = s.chars().collect();
+                            let start = chars.len().saturating_sub(128);
+                            preceding_text = Some(chars[start..].iter().collect());
                         }
                     }
                 }
@@ -502,9 +751,12 @@ impl ActiveWindowDetector {
 
             Some(CaretContext {
                 preceding_text,
+                after_text,
                 selected_text,
                 has_selection,
                 is_password: false,
+                is_editable,
+                focused_element_hash,
             })
         })();
 
@@ -582,9 +834,12 @@ mod tests {
     fn test_caret_context_defaults() {
         let default_ctx = CaretContext::default();
         assert_eq!(default_ctx.preceding_text, None);
+        assert_eq!(default_ctx.after_text, None);
         assert_eq!(default_ctx.selected_text, None);
         assert!(!default_ctx.has_selection);
         assert!(!default_ctx.is_password);
+        assert!(default_ctx.is_editable);
+        assert_eq!(default_ctx.focused_element_hash, 0);
     }
 
     #[test]
@@ -596,24 +851,46 @@ mod tests {
             full_binary_path: "C:\\code.exe".into(),
             window_title: "main.rs".into(),
             category: AppCategory::CodeEditor,
-            preceding_text: None,
-            selected_text: None,
-            has_selection: false,
-            is_elevated: false,
+            ..Default::default()
         };
 
         let caret = CaretContext {
             preceding_text: Some("fn main() ".into()),
+            after_text: Some(" -> Result<()>".into()),
             selected_text: Some("selected code".into()),
             has_selection: true,
             is_password: false,
+            is_editable: true,
+            focused_element_hash: 0xDEAD_BEEF,
         };
 
         let enriched = win.with_caret_context(caret);
         assert_eq!(enriched.preceding_text, Some("fn main() ".into()));
+        assert_eq!(enriched.after_text, Some(" -> Result<()>".into()));
         assert_eq!(enriched.selected_text, Some("selected code".into()));
         assert!(enriched.has_selection);
         assert!(!enriched.is_elevated);
+        assert!(enriched.is_editable);
+        assert_eq!(enriched.focused_element_hash, 0xDEAD_BEEF);
+    }
+
+    #[test]
+    fn test_expanded_classification_and_denylist() {
+        assert_eq!(
+            ActiveWindowDetector::classify("windsurf.exe", "editor"),
+            AppCategory::CodeEditor
+        );
+        assert_eq!(
+            ActiveWindowDetector::classify("wt.exe", "pwsh"),
+            AppCategory::Terminal
+        );
+        assert_eq!(
+            ActiveWindowDetector::classify("arc.exe", "Slack | General"),
+            AppCategory::ChatCollaboration
+        );
+        assert!(is_sensitive_process("dashlane.exe"));
+        assert!(is_sensitive_process("lastpass.exe"));
+        assert!(is_sensitive_process("protonpass.exe"));
     }
 
     #[test]

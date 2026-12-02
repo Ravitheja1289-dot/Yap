@@ -48,9 +48,17 @@ impl HotkeyTrigger {
                     let now = Instant::now();
                     if let Some(action) = state_machine.evaluate(&raw_event) {
                         let event = match action {
-                            SessionAction::StartRecording => TriggerEvent::Pressed { timestamp: now },
-                            SessionAction::StopRecordingAndTranscribe => TriggerEvent::Released { timestamp: now },
-                            SessionAction::CancelRecording => TriggerEvent::Cancelled { timestamp: now },
+                            SessionAction::StartRecording
+                            | SessionAction::LockHandsFree
+                            | SessionAction::StartCommandMode => {
+                                TriggerEvent::Pressed { timestamp: now }
+                            }
+                            SessionAction::StopRecordingAndTranscribe => {
+                                TriggerEvent::Released { timestamp: now }
+                            }
+                            SessionAction::CancelRecording => {
+                                TriggerEvent::Cancelled { timestamp: now }
+                            }
                         };
                         let _ = tx.send(event);
                     }

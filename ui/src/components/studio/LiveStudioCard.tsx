@@ -14,11 +14,41 @@ import {
   DictationMode,
 } from '../../state/hudStateMachine';
 
-interface LiveStudioCardProps {
+/**
+ * Props for the {@link LiveStudioCard} component.
+ */
+export interface LiveStudioCardProps {
+  /** Current reactive snapshot of the HUD state machine context. */
   context: HudContext;
+  /** Central HUD state machine controller. */
   stateMachine: HudStateMachine;
 }
 
+interface ModeChipConfig {
+  mode: DictationMode;
+  label: string;
+  Icon: React.ComponentType<{ className?: string }>;
+}
+
+const MODE_CHIPS: readonly ModeChipConfig[] = [
+  { mode: 'AUTO_POLISH', label: 'Auto-Polish', Icon: Sparkles },
+  { mode: 'CODE', label: 'Code', Icon: Code },
+  { mode: 'FORMAL', label: 'Formal', Icon: FileText },
+  { mode: 'RAW', label: 'Raw', Icon: Volume2 },
+];
+
+function formatTimer(totalSeconds: number): string {
+  const safeSeconds = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(safeSeconds / 60);
+  const secs = safeSeconds % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+/**
+ * Interactive desktop audio studio card featuring a high-contrast Obsidian Acoustic Bay
+ * waveform visualizer, live transcription stream preview, push-to-talk control,
+ * and unified Signal Mint dictation mode selector.
+ */
 export const LiveStudioCard: React.FC<LiveStudioCardProps> = ({
   context,
   stateMachine,
@@ -35,65 +65,65 @@ export const LiveStudioCard: React.FC<LiveStudioCardProps> = ({
 
   const [isPressing, setIsPressing] = useState(false);
 
-  const formatTimer = (totalSeconds: number) => {
-    const mins = Math.floor(totalSeconds / 60);
-    const secs = totalSeconds % 60;
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
-  };
-
   const handleMouseDown = () => {
     setIsPressing(true);
     if (state === 'IDLE') {
-      stateMachine.toggleDictation();
+      void stateMachine.toggleDictation();
     }
   };
 
   const handleMouseUp = () => {
     setIsPressing(false);
     if (state === 'LISTENING') {
-      stateMachine.toggleDictation();
+      void stateMachine.toggleDictation();
+    }
+  };
+
+  const handleMouseLeave = () => {
+    if (isPressing) {
+      setIsPressing(false);
     }
   };
 
   const handleClickToggle = () => {
-    stateMachine.toggleDictation();
+    void stateMachine.toggleDictation();
   };
 
   const handleSelectMode = (newMode: DictationMode) => {
     stateMachine.transition({ type: 'SET_MODE', mode: newMode });
   };
 
-  return (
-    <div className="w-full bg-slate-900/60 border border-white/10 rounded-3xl p-6 sm:p-8 backdrop-blur-xl shadow-2xl relative overflow-hidden">
-      {/* Background ambient decorative glow */}
-      <div className="absolute -top-32 -left-32 w-72 h-72 bg-sky-500/10 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute -bottom-32 -right-32 w-72 h-72 bg-purple-500/10 rounded-full blur-3xl pointer-events-none" />
+  const transcriptPreviewText = transcriptionStream || finalText;
 
-      <div className="flex flex-col lg:flex-row items-center justify-between gap-8 relative z-10">
-        {/* Left Side: Visualizer & Live Transcription preview */}
+  return (
+    <div className="w-full bg-yap-card border border-yap-border rounded-2xl p-6 sm:p-7 shadow-sm text-yap-text transition-colors">
+      <div className="flex flex-col lg:flex-row items-center justify-between gap-8">
+        {/* Left Side: Obsidian Acoustic Bay & Live Transcription Preview */}
         <div className="w-full lg:w-3/5 flex flex-col space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Live Studio Waveform
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="text-xs font-semibold text-yap-text-muted">
+                Live studio waveform
               </span>
               {state === 'LISTENING' && (
-                <span className="flex items-center gap-1 text-[11px] font-mono text-red-400 bg-red-500/10 px-2 py-0.5 rounded-full border border-red-500/20">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-mono tabular-nums font-medium text-red-600 dark:text-red-400 bg-red-500/10 px-2 py-0.5 rounded-full border border-red-500/25">
                   <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping" />
-                  REC {formatTimer(audioDurationSeconds)}
+                  <span>REC {formatTimer(audioDurationSeconds)}</span>
                 </span>
               )}
             </div>
 
             {/* Target App Badge */}
-            <div className="flex items-center gap-1.5 text-xs text-slate-400 bg-slate-800/80 px-2.5 py-1 rounded-xl border border-white/5">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-              <span>Target: <strong className="text-slate-200">{targetApp}</strong></span>
+            <div className="flex items-center gap-1.5 text-xs text-yap-text-muted bg-yap-input-bg px-2.5 py-1 rounded-xl border border-yap-input-border">
+              <span className="w-1.5 h-1.5 rounded-full bg-teal-600 dark:bg-teal-400 shrink-0" />
+              <span>
+                Target: <strong className="font-semibold text-yap-text">{targetApp}</strong>
+              </span>
             </div>
           </div>
 
-          {/* Real-time Waveform Canvas Container */}
-          <div className="w-full h-24 bg-slate-950/70 rounded-2xl border border-white/5 flex items-center justify-center p-3 relative overflow-hidden">
+          {/* Obsidian Acoustic Bay — preserves #f4f4f5 waveform bar contrast in Light & Dark modes */}
+          <div className="w-full h-24 bg-zinc-950 border border-yap-border rounded-xl flex items-center justify-center p-3 overflow-hidden">
             {state === 'LISTENING' ? (
               <DynamicWaveformCanvas
                 isRecording={true}
@@ -102,27 +132,34 @@ export const LiveStudioCard: React.FC<LiveStudioCardProps> = ({
                 height={68}
               />
             ) : (
-              <div className="flex flex-col items-center justify-center text-slate-500 space-y-1">
-                <Volume2 className="w-6 h-6 opacity-40 animate-pulse" />
-                <span className="text-xs font-mono">Microphone Standby • Press & hold or click mic to begin</span>
+              <div className="flex flex-col items-center justify-center text-zinc-400 space-y-1 text-center">
+                <Volume2 className="w-5 h-5 opacity-60" />
+                <span className="text-xs font-mono">
+                  Microphone standby • Press &amp; hold or click mic to begin
+                </span>
               </div>
             )}
           </div>
 
           {/* Live Transcript Stream Preview Box */}
-          <div className="w-full min-h-[72px] bg-slate-950/50 rounded-2xl border border-white/5 p-4 flex flex-col justify-center">
-            <div className="flex items-center justify-between text-[11px] text-slate-400 font-mono mb-1">
-              <span>LIVE TRANSCRIPT PREVIEW</span>
+          <div className="w-full min-h-[76px] bg-yap-input-bg border border-yap-input-border rounded-xl p-4 flex flex-col justify-center transition-colors">
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <span className="text-xs font-medium text-yap-text-muted">
+                Live transcript preview
+              </span>
               {state === 'PROCESSING' && (
-                <span className="text-purple-400 animate-pulse">Polishing via local AI...</span>
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-teal-500/10 border border-teal-600/30 dark:border-teal-400/30 text-[11px] font-medium text-teal-700 dark:text-teal-400 animate-pulse">
+                  <span className="w-1.5 h-1.5 rounded-full bg-teal-600 dark:bg-teal-400" />
+                  <span>Polishing via local AI...</span>
+                </span>
               )}
             </div>
-            {transcriptionStream || finalText ? (
-              <p className="text-sm text-slate-100 font-normal leading-relaxed break-words">
-                {transcriptionStream || finalText}
+            {transcriptPreviewText ? (
+              <p className="text-sm text-yap-text font-normal leading-relaxed break-words">
+                {transcriptPreviewText}
               </p>
             ) : (
-              <p className="text-xs text-slate-500 italic">
+              <p className="text-xs text-yap-text-dim italic">
                 {state === 'LISTENING'
                   ? 'Listening for speech input...'
                   : 'Your live speech stream and polished output will appear here in real time.'}
@@ -132,23 +169,33 @@ export const LiveStudioCard: React.FC<LiveStudioCardProps> = ({
         </div>
 
         {/* Right Side: Push-To-Talk Button & Mode Switcher */}
-        <div className="w-full lg:w-2/5 flex flex-col items-center justify-center border-t lg:border-t-0 lg:border-l border-white/10 pt-6 lg:pt-0 lg:pl-8 space-y-6">
+        <div className="w-full lg:w-2/5 flex flex-col items-center justify-center border-t lg:border-t-0 lg:border-l border-yap-border pt-6 lg:pt-0 lg:pl-8 space-y-6">
           {/* Central Push-to-Talk Interactive Button */}
           <div className="flex flex-col items-center">
             <button
+              type="button"
               onClick={handleClickToggle}
               onMouseDown={handleMouseDown}
               onMouseUp={handleMouseUp}
-              className={`relative flex items-center justify-center w-24 h-24 rounded-full transition-all duration-300 shadow-2xl cursor-pointer ${
-                isPressing ? 'scale-95 ring-2 ring-white/50' : ''
+              onMouseLeave={handleMouseLeave}
+              aria-label={
+                state === 'LISTENING'
+                  ? 'Stop dictation'
+                  : state === 'PROCESSING'
+                  ? 'Processing dictation'
+                  : 'Push to talk'
+              }
+              aria-pressed={state === 'LISTENING'}
+              title="Click to toggle or press and hold to dictate"
+              className={`relative flex items-center justify-center w-24 h-24 rounded-full transition-all duration-200 shadow-lg cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-teal-500/30 ${
+                isPressing ? 'scale-95' : ''
               } ${
                 state === 'LISTENING'
-                  ? 'bg-red-500 text-white shadow-red-500/40 ring-4 ring-red-500/30 scale-105'
+                  ? 'bg-red-500 text-white ring-4 ring-red-500/25 scale-105'
                   : state === 'PROCESSING'
-                  ? 'bg-purple-600 text-white shadow-purple-500/40 animate-pulse'
-                  : 'bg-[#f4f4f5] text-[#09090b] hover:bg-white active:scale-95'
+                  ? 'bg-teal-600 dark:bg-teal-400 text-white dark:text-zinc-950 animate-pulse'
+                  : 'bg-yap-badge-bg text-yap-badge-text hover:opacity-90 hover:ring-4 hover:ring-teal-500/20 active:scale-95'
               }`}
-              title="Click to toggle or Press & Hold to dictate"
             >
               {state === 'LISTENING' ? (
                 <Square className="w-8 h-8 fill-current" />
@@ -156,75 +203,57 @@ export const LiveStudioCard: React.FC<LiveStudioCardProps> = ({
                 <Mic className="w-9 h-9" />
               )}
 
-              {/* Pulsing visual rings while listening */}
               {state === 'LISTENING' && (
                 <span className="absolute inset-0 rounded-full border-2 border-red-400 animate-ping opacity-60" />
               )}
             </button>
 
-            <span className="mt-3 text-xs font-medium text-slate-300">
+            <span className="mt-3 text-xs font-medium text-yap-text">
               {state === 'LISTENING'
-                ? 'Click or Release to Finish'
-                : 'Push to Talk'}
+                ? 'Click or release to finish'
+                : state === 'PROCESSING'
+                ? 'Processing speech...'
+                : 'Push to talk'}
             </span>
-            <span className="text-[11px] text-slate-500 font-mono">
-              Caps Lock (Hold to Dictate)
+            <span className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] text-yap-text-dim">
+              <kbd className="px-1.5 py-0.5 rounded-md bg-yap-input-bg border border-yap-input-border border-b-2 font-mono text-[10px] font-medium text-yap-text shadow-sm">
+                Caps Lock
+              </kbd>
+              <span>Hold to dictate</span>
             </span>
           </div>
 
-          {/* Mode Selector Chips */}
+          {/* Active Dictation Mode 2x2 Selector */}
           <div className="w-full">
-            <div className="text-[11px] text-slate-400 font-semibold uppercase tracking-wider mb-2 text-center">
-              Active Dictation Mode
+            <div className="text-xs font-medium text-yap-text-muted mb-2.5 text-center">
+              Active dictation mode
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <button
-                onClick={() => handleSelectMode('AUTO_POLISH')}
-                className={`flex items-center gap-2 p-2 rounded-xl text-xs font-medium transition-all ${
-                  mode === 'AUTO_POLISH'
-                    ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40 shadow-sm'
-                    : 'bg-slate-800/60 hover:bg-slate-800 text-slate-400 border border-white/5'
-                }`}
-              >
-                <Sparkles className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                <span className="truncate">Auto-Polish</span>
-              </button>
-
-              <button
-                onClick={() => handleSelectMode('CODE')}
-                className={`flex items-center gap-2 p-2 rounded-xl text-xs font-medium transition-all ${
-                  mode === 'CODE'
-                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
-                    : 'bg-slate-800/60 hover:bg-slate-800 text-slate-400 border border-white/5'
-                }`}
-              >
-                <Code className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span className="truncate">Code</span>
-              </button>
-
-              <button
-                onClick={() => handleSelectMode('FORMAL')}
-                className={`flex items-center gap-2 p-2 rounded-xl text-xs font-medium transition-all ${
-                  mode === 'FORMAL'
-                    ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 shadow-sm'
-                    : 'bg-slate-800/60 hover:bg-slate-800 text-slate-400 border border-white/5'
-                }`}
-              >
-                <FileText className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-                <span className="truncate">Formal</span>
-              </button>
-
-              <button
-                onClick={() => handleSelectMode('RAW')}
-                className={`flex items-center gap-2 p-2 rounded-xl text-xs font-medium transition-all ${
-                  mode === 'RAW'
-                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-sm'
-                    : 'bg-slate-800/60 hover:bg-slate-800 text-slate-400 border border-white/5'
-                }`}
-              >
-                <Volume2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span className="truncate">Raw</span>
-              </button>
+              {MODE_CHIPS.map(({ mode: chipMode, label, Icon }) => {
+                const isActive = mode === chipMode;
+                return (
+                  <button
+                    key={chipMode}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => handleSelectMode(chipMode)}
+                    className={`flex items-center gap-2 p-2.5 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-teal-500/[0.12] border-teal-600/40 dark:border-teal-400/40 text-teal-700 dark:text-teal-300 shadow-sm'
+                        : 'bg-yap-input-bg border-yap-input-border text-yap-text-muted hover:text-yap-text hover:bg-yap-card-hover'
+                    }`}
+                  >
+                    <Icon
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        isActive
+                          ? 'text-teal-700 dark:text-teal-400'
+                          : 'text-yap-text-dim'
+                      }`}
+                    />
+                    <span className="truncate">{label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

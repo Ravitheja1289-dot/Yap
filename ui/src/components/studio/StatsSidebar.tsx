@@ -1,175 +1,217 @@
-import React from 'react';
-import { Flame, Mic2, Award } from 'lucide-react';
-import { TranscriptionHistoryItem } from '../../state/hudStateMachine';
+import React, { useMemo } from 'react';
+import { Activity, Sliders } from 'lucide-react';
+import { DictationMode, TranscriptionHistoryItem } from '../../state/hudStateMachine';
 
-interface StatsSidebarProps {
+export interface StatsSidebarProps {
   history?: TranscriptionHistoryItem[];
+  currentMode?: DictationMode;
 }
 
+interface ModeStat {
+  id: DictationMode;
+  label: string;
+  count: number;
+  percent: number;
+}
+
+interface ComputedTelemetry {
+  totalWords: number;
+  averageWpm: number | null;
+  sessionsToday: number;
+  totalSessions: number;
+  modeBreakdown: ModeStat[];
+}
+
+const MODE_LABELS: ReadonlyArray<{ id: DictationMode; label: string }> = [
+  { id: 'AUTO_POLISH', label: 'Auto Polish' },
+  { id: 'CODE', label: 'Code' },
+  { id: 'FORMAL', label: 'Formal' },
+  { id: 'RAW', label: 'Raw' },
+];
+
 /**
- * StatsSidebar - Right column metrics & voice progress cards.
+ * StatsSidebar - Right Column Vocal Telemetry & Mode Distribution Panel.
  *
- * Fully dynamic calculations based on real history:
- * - Card 1: Daily Metrics:
- *   - total words (computed dynamically from history, 0 if empty)
- *   - wpm (computed from real duration/word count, 0 if empty)
- *   - streak (1 if history > 0, else 0)
- * - Card 2: Your Voice Profile:
- *   - Progress towards 2,000 words unlock (0% if empty)
- * - Card 3: 100 Words a Day Challenge:
- *   - Progress towards daily 100 words challenge (0/100 words, 0% if empty)
- * - 100% monochrome flat surfaces, crisp borders, zero gradients.
+ * All history aggregations are memoized via `useMemo` to prevent unnecessary
+ * recalculation on unrelated HUD or UI state updates.
+ * Renders `tabular-nums` metrics (`Words dictated`, `Average speed`, `Sessions today`)
+ * and real per-mode breakdown with hairline dividers and Signal Mint bars.
  */
-export const StatsSidebar: React.FC<StatsSidebarProps> = ({ history = [] }) => {
-  // Real total words calculated from actual transcriptions in history
-  const totalWords = history.reduce((sum, item) => {
-    const text = item.polishedText || item.rawTranscript || '';
-    const words = text.trim().split(/\s+/).filter(Boolean).length;
-    return sum + words;
-  }, 0);
+export const StatsSidebar: React.FC<StatsSidebarProps> = ({
+  history = [],
+  currentMode = 'AUTO_POLISH',
+}) => {
+  const telemetry = useMemo<ComputedTelemetry>(() => {
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const todayCutoffMs = startOfToday.getTime();
 
-  // Real average WPM calculation: compute words / minutes
-  let displayWpm = 0;
-  if (totalWords > 0) {
-    const totalDurationMs = history.reduce((sum, item) => {
-      const ms = item.latency?.audioMs;
-      if (ms && ms >= 600) {
-        return sum + ms;
+    let totalWords = 0;
+    let totalDurationMs = 0;
+    let sessionsToday = 0;
+
+    const counts: Record<DictationMode, number> = {
+      AUTO_POLISH: 0,
+      CODE: 0,
+      FORMAL: 0,
+      RAW: 0,
+    };
+
+    for (const item of history) {
+      const text = item.polishedText || item.rawTranscript || '';
+      const trimmed = text.trim();
+      const wordsInItem = trimmed ? trimmed.split(/\s+/).length : 0;
+      totalWords += wordsInItem;
+
+      const audioMs = item.latency?.audioMs;
+      if (audioMs && audioMs >= 600) {
+        totalDurationMs += audioMs;
+      } else if (wordsInItem > 0) {
+        totalDurationMs += Math.max(1200, wordsInItem * 430);
       }
-      // Fallback estimate based on typical conversational rate (~140 wpm = ~430ms/word)
-      const wordsInItem = (item.polishedText || item.rawTranscript || '').trim().split(/\s+/).filter(Boolean).length;
-      return sum + Math.max(1200, wordsInItem * 430);
-    }, 0);
 
-    const totalMinutes = totalDurationMs / 60000;
-    const computedWpm = totalMinutes > 0 ? Math.round(totalWords / totalMinutes) : 0;
-    displayWpm = Math.min(220, Math.max(0, computedWpm));
-  }
+      if (item.timestamp >= todayCutoffMs) {
+        sessionsToday += 1;
+      }
 
-  // Active day streak: 1 if user has dictated today, 0 if empty
-  const displayStreak = history.length > 0 ? 1 : 0;
+      if (item.mode && item.mode in counts) {
+        counts[item.mode] += 1;
+      } else {
+        counts.AUTO_POLISH += 1;
+      }
+    }
 
-  // Challenge progress: 0 to 100 words
-  const challengeWords = Math.min(100, totalWords);
-  const challengePercent = Math.min(100, Math.round((challengeWords / 100) * 100));
+    let averageWpm = 0;
+    if (totalWords > 0 && totalDurationMs > 0) {
+      const totalMinutes = totalDurationMs / 60000;
+      const computed = totalMinutes > 0 ? Math.round(totalWords / totalMinutes) : 0;
+      averageWpm = Math.min(220, Math.max(0, computed));
+    }
 
-  // Voice Profile: 0 to 2,000 words
-  const profileWords = Math.min(2000, totalWords);
-  const profilePercent = Math.min(100, Math.round((profileWords / 2000) * 100));
+    const totalSessions = history.length;
+    const modeBreakdown: ModeStat[] = MODE_LABELS.map(({ id, label }) => {
+      const count = counts[id];
+      const percent = totalSessions > 0 ? Math.round((count / totalSessions) * 100) : 0;
+      return { id, label, count, percent };
+    });
+
+    return {
+      totalWords,
+      averageWpm,
+      sessionsToday,
+      totalSessions,
+      modeBreakdown,
+    };
+  }, [history]);
+
+  // Normalized cadence ratio (120-200 wpm conversational sweet spot) for subtle signal bar
+  const averageWpm = telemetry.averageWpm ?? 0;
+  const cadenceRatio = averageWpm > 0
+    ? Math.min(100, Math.max(12, Math.round((averageWpm / 180) * 100)))
+    : 0;
 
   return (
-    <aside className="w-full lg:w-80 flex flex-col gap-4 select-none">
-      {/* Card 1: Daily Metrics */}
-      <div className="bg-yap-card border border-yap-border rounded-2xl p-5 shadow-sm space-y-4 transition-colors">
+    <aside className="w-full lg:w-80 flex flex-col gap-4 select-none" aria-label="Vocal telemetry">
+      {/* Card 1: Vocal Telemetry */}
+      <section className="bg-yap-card border border-yap-border rounded-2xl p-5 shadow-sm space-y-4 transition-colors">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-semibold text-yap-text-dim uppercase tracking-wider font-mono">
-            DAILY METRICS
-          </span>
-          <Flame className="w-4 h-4 text-yap-text-muted stroke-[1.8]" />
+          <h3 className="text-sm font-semibold text-yap-text tracking-tight">
+            Vocal telemetry
+          </h3>
+          <Activity className="w-4 h-4 text-yap-accent stroke-[1.8]" />
         </div>
 
-        <div className="grid grid-cols-3 gap-2 pt-1">
-          {/* Total Words */}
-          <div className="flex flex-col min-w-0">
-            <span className="text-xl sm:text-2xl font-semibold text-yap-text tracking-tight truncate">
-              {totalWords}
-            </span>
-            <span className="text-[11px] text-yap-text-dim font-normal mt-0.5 truncate leading-tight">
-              total words
+        <div className="divide-y divide-yap-border">
+          <div className="pb-3 flex items-baseline justify-between gap-2">
+            <span className="text-xs text-yap-text-muted">Words dictated</span>
+            <span className="text-xl font-semibold text-yap-text font-mono tabular-nums tracking-tight">
+              {telemetry.totalWords.toLocaleString()}
             </span>
           </div>
 
-          {/* WPM */}
-          <div className="flex flex-col min-w-0">
-            <span className="text-xl sm:text-2xl font-semibold text-yap-text tracking-tight truncate">
-              {displayWpm}
-            </span>
-            <span className="text-[11px] text-yap-text-dim font-normal mt-0.5 truncate leading-tight">
-              wpm
-            </span>
+          <div className="py-3 flex items-baseline justify-between gap-2">
+            <span className="text-xs text-yap-text-muted">Average speed</span>
+            <div className="flex items-baseline gap-1">
+              <span className="text-xl font-semibold text-yap-text font-mono tabular-nums tracking-tight">
+                {telemetry.averageWpm}
+              </span>
+              <span className="text-[11px] text-yap-text-dim font-mono">wpm</span>
+            </div>
           </div>
 
-          {/* Streak */}
-          <div className="flex flex-col min-w-0">
-            <span className="text-xl sm:text-2xl font-semibold text-yap-text tracking-tight truncate">
-              {displayStreak}
-            </span>
-            <span className="text-[11px] text-yap-text-dim font-normal mt-0.5 truncate leading-tight">
-              day streak
+          <div className="pt-3 flex items-baseline justify-between gap-2">
+            <span className="text-xs text-yap-text-muted">Sessions today</span>
+            <span className="text-xl font-semibold text-yap-text font-mono tabular-nums tracking-tight">
+              {telemetry.sessionsToday}
             </span>
           </div>
         </div>
-      </div>
 
-      {/* Card 2: Your Voice Profile */}
-      <div className="bg-yap-card border border-yap-border rounded-2xl p-5 shadow-sm space-y-3 transition-colors">
-        <div className="flex items-start justify-between gap-3">
-          <div className="space-y-1">
-            <h3 className="text-sm font-semibold text-yap-text tracking-tight">
-              Your Voice Profile
-            </h3>
-            <p className="text-xs text-yap-text-muted font-normal leading-relaxed">
-              Discover how you use your voice.
-            </p>
-          </div>
-          <div className="w-8 h-8 rounded-xl bg-yap-card-hover border border-yap-border flex items-center justify-center flex-shrink-0 text-yap-text transition-colors">
-            <Mic2 className="w-4 h-4 stroke-[1.8]" />
-          </div>
-        </div>
-
-        {/* Progress Bar & Label */}
-        <div className="space-y-2 pt-1">
-          <div className="w-full h-1.5 bg-yap-border rounded-full overflow-hidden">
+        {/* Subtle Signal Mint cadence bar */}
+        <div className="space-y-1.5 pt-1">
+          <div className="w-full h-1 bg-yap-border rounded-full overflow-hidden">
             <div
-              className="h-full bg-yap-badge-bg rounded-full transition-all duration-300"
-              style={{ width: `${profilePercent}%` }}
+              className="h-full bg-yap-accent rounded-full transition-all duration-300"
+              style={{ width: `${cadenceRatio}%` }}
             />
           </div>
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="text-yap-text-dim font-normal">
-              Unlocks in 2K words
-            </span>
-            <span className="text-yap-text-dim font-mono text-[10px]">
-              {profileWords.toLocaleString()} / 2,000 words
+          <div className="flex items-center justify-between text-[11px] text-yap-text-dim">
+            <span>On-device history</span>
+            <span className="font-mono tabular-nums">
+              {telemetry.totalSessions} {telemetry.totalSessions === 1 ? 'session' : 'sessions'}
             </span>
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* Card 3: 100 Words a Day Challenge */}
-      <div className="bg-yap-card border border-yap-border rounded-2xl p-5 shadow-sm space-y-3 transition-colors">
-        <div className="flex items-start justify-between gap-3">
-          <div className="space-y-1">
-            <h3 className="text-sm font-semibold text-yap-text tracking-tight">
-              100 Words a Day Challenge
-            </h3>
-            <p className="text-xs text-yap-text-muted font-normal leading-relaxed">
-              Earn an extra day of Pro
-            </p>
-          </div>
-          <div className="w-8 h-8 rounded-xl bg-yap-card-hover border border-yap-border flex items-center justify-center flex-shrink-0 text-yap-text transition-colors">
-            <Award className="w-4 h-4 stroke-[1.8]" />
-          </div>
+      {/* Card 2: Mode Breakdown */}
+      <section className="bg-yap-card border border-yap-border rounded-2xl p-5 shadow-sm space-y-3 transition-colors">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-yap-text tracking-tight">
+            Mode breakdown
+          </h3>
+          <Sliders className="w-4 h-4 text-yap-text-dim stroke-[1.8]" />
         </div>
 
-        {/* Progress Bar & Counter */}
-        <div className="space-y-2 pt-1">
-          <div className="w-full h-1.5 bg-yap-border rounded-full overflow-hidden">
-            <div
-              className="h-full bg-yap-badge-bg rounded-full transition-all duration-300"
-              style={{ width: `${challengePercent}%` }}
-            />
-          </div>
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="text-yap-text-dim font-normal">
-              Daily goal
-            </span>
-            <span className="text-yap-text font-mono text-xs font-medium">
-              {challengeWords}/100 words
-            </span>
-          </div>
+        <div className="divide-y divide-yap-border">
+          {telemetry.modeBreakdown.map((entry) => {
+            const isActiveMode = entry.id === currentMode;
+
+            return (
+              <div key={entry.id} className="py-2.5 first:pt-1 last:pb-0 space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        isActiveMode ? 'bg-yap-accent' : 'bg-yap-border'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span
+                      className={
+                        isActiveMode ? 'font-medium text-yap-text' : 'text-yap-text-muted'
+                      }
+                    >
+                      {entry.label}
+                    </span>
+                  </div>
+
+                  <span className="font-mono tabular-nums text-[11px] text-yap-text-dim">
+                    {entry.count}
+                  </span>
+                </div>
+
+                <div className="w-full h-1 bg-yap-border rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-yap-accent rounded-full transition-all duration-300"
+                    style={{ width: `${entry.percent}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })}
         </div>
-      </div>
+      </section>
     </aside>
   );
 };

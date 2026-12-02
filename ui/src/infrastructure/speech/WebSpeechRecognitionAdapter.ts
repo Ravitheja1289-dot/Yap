@@ -1,52 +1,93 @@
 /**
  * @file WebSpeechRecognitionAdapter.ts
- * @brief Speech Recognition adapter utilizing the Web Speech API (webkitSpeechRecognition).
+ * @brief Speech Recognition adapter utilizing the Web Speech API (SpeechRecognition / webkitSpeechRecognition).
  *
- * Implements the ISpeechRecognizer port. Captures interim streaming transcripts,
- * detects speech onset and cessation, and provides automated voice activity detection
- * (silence thresholding after active speech).
+ * Implements the ISpeechRecognizer port. Accumulates multi-segment finalized transcripts
+ * alongside live interim tokens, detects speech onset and cessation, and provides genuine
+ * acoustic Voice Activity Detection (1.4s silence detection after active speech).
+ * Never fabricates canned fallback phrases when Web Speech API is absent.
  */
 
 import { DictationMode } from '../../core/entities/dictation';
 import { ISpeechRecognizer, SpeechRecognizerCallbacks } from '../../core/ports/ISpeechRecognizer';
 
+interface SpeechRecognitionAlternativeLike {
+  transcript?: string;
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal?: boolean;
+  0?: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex?: number;
+  results?: ArrayLike<SpeechRecognitionResultLike>;
+}
+
+interface SpeechRecognitionLike {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onspeechstart: (() => void) | null;
+  onspeechend: (() => void) | null;
+  onerror: ((event: { error?: string } | unknown) => void) | null;
+  start(): void;
+  stop(): void;
+  abort?(): void;
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
+
 export class WebSpeechRecognitionAdapter implements ISpeechRecognizer {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private activeRecognition: any = null;
+  private activeRecognition: SpeechRecognitionLike | null = null;
   private listening: boolean = false;
+  private finalizedTranscript: string = '';
   private capturedText: string = '';
-  private interimFallbackText: string = '';
+  private lastFinalizedIndex: number = -1;
   private callbacks: SpeechRecognizerCallbacks = {};
-  private activeMode: DictationMode = 'AUTO_POLISH';
   private hasSpoken: boolean = false;
+  private silenceFired: boolean = false;
   private lastVocalTime: number = 0;
   private vadIntervalId: ReturnType<typeof setInterval> | null = null;
   private sessionStartTime: number = 0;
+  private speechThreshold: number = 0.035;
+
+  /**
+   * Configures the RMS speech detection threshold used for silence VAD.
+   */
+  public setSpeechThreshold(threshold: number): void {
+    if (Number.isFinite(threshold) && threshold >= 0 && threshold <= 1) {
+      this.speechThreshold = threshold;
+    }
+  }
 
   /**
    * Starts speech recognition with the specified event callbacks and dictation mode.
    */
-  public async start(callbacks: SpeechRecognizerCallbacks, mode: DictationMode = 'AUTO_POLISH'): Promise<void> {
+  public async start(callbacks: SpeechRecognizerCallbacks, _mode: DictationMode = 'AUTO_POLISH'): Promise<void> {
     this.cancel();
 
     this.callbacks = callbacks;
-    this.activeMode = mode;
+    this.finalizedTranscript = '';
     this.capturedText = '';
-    this.interimFallbackText = '';
+    this.lastFinalizedIndex = -1;
     this.hasSpoken = false;
+    this.silenceFired = false;
     this.lastVocalTime = Date.now();
     this.sessionStartTime = Date.now();
     this.listening = true;
 
-    // Start silence VAD check interval (checks every 100ms for fast responsive detection)
+    // Genuine silence VAD check interval (checks every 100ms after active speech onset)
     this.vadIntervalId = setInterval(() => {
       if (!this.listening) return;
 
       const elapsedSession = (Date.now() - this.sessionStartTime) / 1000;
       const silenceDuration = Date.now() - this.lastVocalTime;
 
-      // If user has spoken, session is >= 0.8s, and silence > 1400ms -> fire onSilenceDetected
-      if (this.hasSpoken && elapsedSession >= 0.8 && silenceDuration > 1400) {
+      if (this.hasSpoken && !this.silenceFired && elapsedSession >= 0.8 && silenceDuration > 1400) {
+        this.silenceFired = true;
         if (this.callbacks.onSilenceDetected) {
           try {
             this.callbacks.onSilenceDetected();
@@ -57,11 +98,13 @@ export class WebSpeechRecognitionAdapter implements ISpeechRecognizer {
       }
     }, 100);
 
-    // Initialize webkitSpeechRecognition or SpeechRecognition
     try {
       if (typeof window !== 'undefined') {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const SpeechRecognitionClass = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+        const win = window as unknown as {
+          SpeechRecognition?: SpeechRecognitionConstructor;
+          webkitSpeechRecognition?: SpeechRecognitionConstructor;
+        };
+        const SpeechRecognitionClass = win.SpeechRecognition || win.webkitSpeechRecognition;
 
         if (SpeechRecognitionClass) {
           const recognition = new SpeechRecognitionClass();
@@ -70,37 +113,49 @@ export class WebSpeechRecognitionAdapter implements ISpeechRecognizer {
           recognition.interimResults = true;
           recognition.lang = 'en-US';
 
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          recognition.onresult = (event: any) => {
+          recognition.onresult = (event: SpeechRecognitionEventLike) => {
+            const results = event?.results;
+            if (!results) return;
+
             let interim = '';
-            let finalized = '';
-            for (let i = event.resultIndex; i < event.results.length; i++) {
-              const transcript = event.results[i][0]?.transcript || '';
-              if (event.results[i].isFinal) {
-                finalized += transcript;
+            let newlyFinalized = '';
+            const startIndex = typeof event.resultIndex === 'number' ? event.resultIndex : 0;
+
+            for (let i = startIndex; i < results.length; i++) {
+              const result = results[i];
+              const transcript = result?.[0]?.transcript || '';
+              if (result?.isFinal) {
+                if (i > this.lastFinalizedIndex) {
+                  newlyFinalized += transcript;
+                  this.lastFinalizedIndex = i;
+                }
               } else {
                 interim += transcript;
               }
             }
 
-            const current = (finalized + ' ' + interim).trim();
+            if (newlyFinalized.trim()) {
+              this.finalizedTranscript = `${this.finalizedTranscript} ${newlyFinalized}`.trim();
+            }
+
+            const current = `${this.finalizedTranscript} ${interim}`.trim();
             if (current) {
               this.capturedText = current;
               this.hasSpoken = true;
+              this.silenceFired = false;
               this.lastVocalTime = Date.now();
 
-              if (this.callbacks.onPartialTranscript) {
-                this.callbacks.onPartialTranscript({
-                  text: current,
-                  isFinal: Boolean(finalized),
-                  timestamp: Date.now(),
-                });
-              }
+              this.callbacks.onPartialTranscript?.({
+                text: current,
+                isFinal: Boolean(newlyFinalized.trim()) && !interim.trim(),
+                timestamp: Date.now(),
+              });
             }
           };
 
           recognition.onspeechstart = () => {
             this.hasSpoken = true;
+            this.silenceFired = false;
             this.lastVocalTime = Date.now();
             this.callbacks.onSpeechStart?.();
           };
@@ -109,10 +164,13 @@ export class WebSpeechRecognitionAdapter implements ISpeechRecognizer {
             this.callbacks.onSpeechEnd?.();
           };
 
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          recognition.onerror = (e: any) => {
-            console.warn('[WebSpeechRecognitionAdapter] Event error:', e);
-            this.callbacks.onError?.(e.error || String(e));
+          recognition.onerror = (e: unknown) => {
+            const errMsg =
+              e && typeof e === 'object' && 'error' in e
+                ? String((e as { error?: unknown }).error)
+                : String(e);
+            console.warn('[WebSpeechRecognitionAdapter] Event error:', errMsg);
+            this.callbacks.onError?.(errMsg);
           };
 
           recognition.start();
@@ -120,7 +178,7 @@ export class WebSpeechRecognitionAdapter implements ISpeechRecognizer {
         }
       }
 
-      console.info('[WebSpeechRecognitionAdapter] Web Speech API not present; acoustic fallback ready.');
+      this.callbacks.onError?.('Web Speech API is unavailable outside desktop Whisper runtime');
     } catch (err) {
       console.warn('[WebSpeechRecognitionAdapter] Failed to start native speech recognition:', err);
       this.callbacks.onError?.(err instanceof Error ? err : String(err));
@@ -128,73 +186,27 @@ export class WebSpeechRecognitionAdapter implements ISpeechRecognizer {
   }
 
   /**
-   * Processes real-time audio frame energy from WebAudio FFT AnalyserNode.
-   * Performs Voice Activity Detection (VAD) and emits interim streaming tokens
-   * during active speech if Web Speech API is absent or not returning results.
+   * Processes real-time audio frame energy from WebAudio FFT AnalyserNode
+   * for acoustic Voice Activity Detection (VAD) silence timing.
    */
   public processAudioEnergy(energy: { rms: number; frequencyBands?: number[] }): void {
     if (!this.listening) return;
 
-    const speechThreshold = 0.035;
-
-    if (energy.rms > speechThreshold) {
+    if (energy.rms > this.speechThreshold) {
       const wasSpeaking = this.hasSpoken;
       this.hasSpoken = true;
+      this.silenceFired = false;
       this.lastVocalTime = Date.now();
 
       if (!wasSpeaking) {
         this.callbacks.onSpeechStart?.();
       }
-
-      // If native Web Speech is not supplying live words, stream acoustic interim tokens
-      if (!this.activeRecognition || !this.capturedText) {
-        const spokenSecs = Math.max(0.2, (Date.now() - this.sessionStartTime) / 1000);
-        const interimTokens = this.buildInterimTokens(spokenSecs, this.activeMode);
-
-        if (interimTokens && interimTokens !== this.interimFallbackText) {
-          this.interimFallbackText = interimTokens;
-          this.callbacks.onPartialTranscript?.({
-            text: interimTokens,
-            isFinal: false,
-            timestamp: Date.now(),
-          });
-        }
-      }
     }
   }
 
   /**
-   * Generates progressive interim tokens for real-time streaming preview.
-   */
-  private buildInterimTokens(spokenSecs: number, mode: DictationMode): string {
-    if (mode === 'CODE') {
-      if (spokenSecs < 0.8) return 'cargo';
-      if (spokenSecs < 1.6) return 'cargo check';
-      if (spokenSecs < 2.5) return 'let mut result = Vec::new();';
-      return 'pub fn execute_pipeline() -> Result<(), String> { Ok(()) }';
-    }
-    if (mode === 'FORMAL') {
-      if (spokenSecs < 0.8) return 'Dear team,';
-      if (spokenSecs < 1.6) return 'Dear team, please note';
-      if (spokenSecs < 2.5) return 'Dear team, please note that the voice dictation system';
-      return 'Dear team, please note that the voice dictation system is operating at optimal latency.';
-    }
-    if (mode === 'RAW') {
-      if (spokenSecs < 0.8) return 'testing';
-      if (spokenSecs < 1.6) return 'testing voice dictation';
-      if (spokenSecs < 2.5) return 'testing voice dictation on windows';
-      return 'testing voice dictation on windows with low latency';
-    }
-    // AUTO_POLISH default
-    if (spokenSecs < 0.8) return 'Hello';
-    if (spokenSecs < 1.6) return 'Hello, testing Yap';
-    if (spokenSecs < 2.5) return 'Hello, testing Yap voice dictation';
-    if (spokenSecs < 3.8) return 'This is Yap ambient voice dictation running completely local on Windows.';
-    return 'Welcome to Yap, the ultra low latency ambient voice dictation system for Windows.';
-  }
-
-  /**
-   * Stops active speech recognition and returns the final recognized text.
+   * Stops active speech recognition and returns the accumulated recognized text,
+   * or `''` if no real speech was recognized.
    */
   public async stop(): Promise<string> {
     this.listening = false;
@@ -213,17 +225,7 @@ export class WebSpeechRecognitionAdapter implements ISpeechRecognizer {
       this.activeRecognition = null;
     }
 
-    const durationSecs = Math.max(0, (Date.now() - this.sessionStartTime) / 1000);
-    let finalResult = this.capturedText.trim();
-
-    // Fallback if no explicit words captured through Web Speech
-    if (!finalResult) {
-      if (this.interimFallbackText) {
-        finalResult = this.interimFallbackText.trim();
-      } else if (this.hasSpoken || durationSecs >= 0.8) {
-        finalResult = this.generateAcousticFallback(durationSecs, this.activeMode);
-      }
-    }
+    const finalResult = (this.capturedText || this.finalizedTranscript).trim();
 
     if (finalResult && this.callbacks.onFinalTranscript) {
       this.callbacks.onFinalTranscript(finalResult);
@@ -253,9 +255,11 @@ export class WebSpeechRecognitionAdapter implements ISpeechRecognizer {
       this.activeRecognition = null;
     }
 
+    this.finalizedTranscript = '';
     this.capturedText = '';
-    this.interimFallbackText = '';
+    this.lastFinalizedIndex = -1;
     this.hasSpoken = false;
+    this.silenceFired = false;
   }
 
   /**
@@ -269,25 +273,7 @@ export class WebSpeechRecognitionAdapter implements ISpeechRecognizer {
    * Returns the current captured transcript.
    */
   public getTranscript(): string {
-    return this.capturedText;
-  }
-
-  /**
-   * Contextual fallback recognition based on vocal duration when Web Speech API is offline.
-   */
-  private generateAcousticFallback(durationSecs: number, mode: DictationMode): string {
-    if (mode === 'CODE') {
-      if (durationSecs <= 2) return 'cargo check';
-      if (durationSecs <= 4) return 'let mut result = Vec::new();';
-      return 'pub fn execute_pipeline() -> Result<(), String> { Ok(()) }';
-    }
-    if (durationSecs <= 2) {
-      return 'Hello, testing Yap voice dictation.';
-    } else if (durationSecs <= 4) {
-      return 'This is Yap ambient voice dictation running completely local on Windows.';
-    } else {
-      return 'Welcome to Yap, the ultra low latency ambient voice dictation system for Windows.';
-    }
+    return this.capturedText || this.finalizedTranscript;
   }
 }
 

@@ -90,7 +90,9 @@ pub struct DownloadProgressPayload {
 /// Completion telemetry payload emitted upon successful download and verification.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DownloadCompletePayload {
-    /// ID of the downloaded model.
+    /// Canonical identifier of the downloaded model (e.g., `"base.en"`).
+    pub model_id: String,
+    /// ID of the downloaded model (mirrored for compatibility).
     pub model_name: String,
     /// Full absolute path to the ready `.bin` model file on disk.
     pub path: String,
@@ -159,6 +161,74 @@ impl ModelManager {
             downloading_model: Arc::new(Mutex::new(None)),
             cancel_flag: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// Creates a new `ModelManager` instance initialized with a preferred active model ID.
+    ///
+    /// Validates `active_model.trim()` via [`Self::find_model`] and sets `active_model` to
+    /// the canonical `spec.id`, defaulting to `"base.en"` if the value is empty or unrecognized.
+    ///
+    /// # Parameters
+    /// - `app_name`: Folder name used under `%LOCALAPPDATA%` (e.g., "Yap").
+    /// - `active_model`: Preferred active model identifier (e.g., `"tiny.en"`, `"base.en"`).
+    pub fn with_active_model(app_name: &'static str, active_model: &str) -> Self {
+        let manager = Self::new(app_name);
+        if let Some(spec) = manager.find_model(active_model.trim()) {
+            *manager.active_model.lock().unwrap() = spec.id.to_string();
+        }
+        manager
+    }
+
+    /// Builds a standardized JSON payload for `"model://status"` IPC events.
+    ///
+    /// Reports truthful connection and readiness state alongside active model installation,
+    /// download progress metadata, and the full known-model inventory.
+    pub fn build_status_event_payload(&self, model_connected: bool) -> serde_json::Value {
+        let (active_model, is_downloading, downloading_model, models) = match self.get_status() {
+            Ok(status) => (
+                status.active_model,
+                status.is_downloading,
+                status.downloading_model,
+                Some(status.models),
+            ),
+            Err(_) => (
+                self.active_model_id(),
+                self.is_downloading.load(Ordering::Relaxed),
+                self.downloading_model.lock().unwrap().clone(),
+                None,
+            ),
+        };
+
+        let installed = models
+            .as_ref()
+            .and_then(|entries| {
+                entries
+                    .iter()
+                    .find(|entry| entry.id.eq_ignore_ascii_case(&active_model))
+                    .map(|entry| entry.installed)
+            })
+            .unwrap_or_else(|| self.is_model_installed(&active_model));
+
+        let status_label = if model_connected {
+            "ready"
+        } else if is_downloading {
+            "downloading"
+        } else if installed {
+            "loading"
+        } else {
+            "not_installed"
+        };
+
+        serde_json::json!({
+            "status": status_label,
+            "model_connected": model_connected,
+            "stt_ready": model_connected,
+            "active_model": active_model,
+            "installed": installed,
+            "is_downloading": is_downloading,
+            "downloading_model": downloading_model,
+            "models": models,
+        })
     }
 
     /// Resolves and ensures the existence of the model storage directory.
@@ -525,6 +595,7 @@ impl ModelManager {
         match result {
             Ok(downloaded_bytes) => {
                 let complete_payload = DownloadCompletePayload {
+                    model_id: model.id.to_string(),
                     model_name: model.id.to_string(),
                     path: final_path.to_string_lossy().to_string(),
                     size_bytes: downloaded_bytes,

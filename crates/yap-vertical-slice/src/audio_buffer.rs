@@ -1,6 +1,6 @@
 //! # Audio Capture with Pre-Roll Subsystem
 //!
-//! Continuous circular ring buffer maintaining the most recent audio samples (e.g. 500ms)
+//! Continuous circular ring buffer maintaining the most recent audio samples (e.g. 350ms)
 //! so that user utterances occurring immediately prior to or during hotkey press
 //! are never clipped.
 
@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 pub const DEFAULT_SAMPLE_RATE: u32 = 16000;
-pub const DEFAULT_PRE_ROLL_MS: u32 = 500;
+pub const DEFAULT_PRE_ROLL_MS: u32 = 350;
 
 /// Zero-allocation pre-roll circular ring buffer storing 16kHz mono audio.
 #[derive(Debug, Clone)]
@@ -185,5 +185,31 @@ mod tests {
         assert_eq!(buffer.active_samples, 16000);
         assert_eq!(buffer.total_samples, 24000);
         assert!((buffer.duration.as_secs_f64() - 1.5).abs() < 1e-4);
+    }
+
+    #[test]
+    fn test_default_pre_roll_capacity_and_session() {
+        assert_eq!(DEFAULT_PRE_ROLL_MS, 350);
+        assert_eq!(DEFAULT_SAMPLE_RATE, 16000);
+
+        // 350ms at 16000 Hz = 5600 samples
+        let mut pre_roll = AudioPreRollBuffer::new(DEFAULT_PRE_ROLL_MS, DEFAULT_SAMPLE_RATE);
+        assert_eq!(pre_roll.capacity_samples, 5600);
+
+        let dummy = vec![0.25f32; 8000];
+        pre_roll.push_samples(&dummy);
+        assert_eq!(pre_roll.len(), 5600);
+        assert_eq!(pre_roll.extract().len(), 5600);
+
+        let mut recorder = AudioSessionRecorder::new(DEFAULT_PRE_ROLL_MS, DEFAULT_SAMPLE_RATE);
+        recorder.feed_ambient(&dummy);
+        recorder.start_recording();
+        recorder.append_recording(&vec![0.5f32; DEFAULT_SAMPLE_RATE as usize]);
+
+        let buffer = recorder.stop_and_finalize();
+        assert_eq!(buffer.pre_roll_samples, 5600);
+        assert_eq!(buffer.active_samples, 16000);
+        assert_eq!(buffer.total_samples, 21600);
+        assert!((buffer.duration.as_secs_f64() - 1.35).abs() < 1e-4);
     }
 }

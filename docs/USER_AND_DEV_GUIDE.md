@@ -49,9 +49,15 @@ flowchart TD
 - **Quick Tap (< 250ms):** Tapping Caps Lock quickly toggles uppercase mode as normal. The physical keyboard indicator light synchronizes automatically.
 - **Long Hold (≥ 250ms):** Holding the key activates voice dictation and automatically suppresses the uppercase toggle.
 
-### 2.3 Alternative Triggers
-- **HUD Click:** Click the microphone icon directly on the Floating HUD Widget to start/stop dictation.
-- **Custom Hotkey:** Change the Push-to-Talk trigger to any key (e.g. Left Alt, Right Ctrl, F8) in the Studio Settings.
+### 2.3 Alternative Triggers & Hands-Free / Command Modes
+- **Double-Tap Hands-Free (`HF`):** Double-tap **Caps Lock** within `350 ms` to lock continuous hands-free dictation without holding any key. Tap once after speaking to finish and insert, or triple-tap rapidly to cancel.
+- **Ctrl + Win Chord (Wispr-style Hold):** Select `Ctrl + Win (Hold to Dictate)` in Settings to hold Ctrl+Win for instant dictation while suppressing unwanted Start Menu popups.
+- **Local Command / Transform Mode (`Ctrl + Shift + Space`):** Highlight text in any editor and press `Ctrl + Shift + Space` (or speak a transform prompt) to rewrite via `LocalCommandEngine` offline (`"make this concise"`, `"make this formal"`, `"turn this into bullet points"`, etc.).
+- **HUD Click & Custom Hotkey:** Click the microphone icon on the Floating HUD Widget or pick `Right Alt`, `Right Ctrl`, or `Ctrl + Space (Toggle)` in Settings (applied live without restarting Yap).
+- **Spoken Enter Execution:** End a phrase with `"press enter"` to inject the dictated text and dispatch `Enter` automatically in chat or terminal windows.
+
+### 2.4 Developer Toolchain Auto-Configuration on Windows
+When building or running `cargo test --workspace` from source on Windows, `whisper-rs-sys` requires `LIBCLANG_PATH`, `CMAKE_GENERATOR="Visual Studio 17 2022"`, and forward-slash DOS 8.3 short paths in `BINDGEN_EXTRA_CLANG_ARGS` for MSVC and Windows SDK headers. Both `.\run.ps1` and `test.bat` automatically discover Python `libclang.dll` and MSVC/Windows SDK include directories when those variables are unset. Use `.\run.ps1 -Mode test` or `test.bat` for full Rust + TypeScript (`tsc && vite build`) + voice pipeline (`npm --prefix ui test` via `jiti`) verification.
 
 ---
 

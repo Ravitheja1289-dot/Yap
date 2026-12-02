@@ -120,6 +120,31 @@ impl VerticalSlicePipeline {
 
 impl Default for VerticalSlicePipeline {
     fn default() -> Self {
-        Self::new(500, 16000)
+        Self::new(
+            crate::audio_buffer::DEFAULT_PRE_ROLL_MS,
+            crate::audio_buffer::DEFAULT_SAMPLE_RATE,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_pipeline_default_uses_default_pre_roll_and_sample_rate() {
+        let mut pipeline = VerticalSlicePipeline::default();
+        let expected_pre_roll_samples =
+            (crate::audio_buffer::DEFAULT_SAMPLE_RATE as usize
+                * crate::audio_buffer::DEFAULT_PRE_ROLL_MS as usize)
+                / 1000;
+        assert_eq!(expected_pre_roll_samples, 5600);
+
+        pipeline
+            .audio_recorder_mut()
+            .feed_ambient(&vec![0.1f32; 10000]);
+        let finalized = pipeline.audio_recorder_mut().stop_and_finalize();
+        assert_eq!(finalized.pre_roll_samples, expected_pre_roll_samples);
+        assert_eq!(finalized.sample_rate, crate::audio_buffer::DEFAULT_SAMPLE_RATE);
     }
 }

@@ -79,7 +79,12 @@ export interface ISpeechRecognizer {
 
   /**
    * Optional hook to process real-time audio frame energy from WebAudio FFT AnalyserNode.
-   * Enables acoustic Voice Activity Detection (VAD) and interim token streaming.
+   * Enables acoustic Voice Activity Detection (VAD).
    */
   processAudioEnergy?(energy: { rms: number; frequencyBands?: number[] }): void;
+
+  /**
+   * Optional configuration for the RMS speech detection threshold.
+   */
+  setSpeechThreshold?(threshold: number): void;
 }

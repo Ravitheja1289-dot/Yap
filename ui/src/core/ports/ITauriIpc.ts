@@ -7,13 +7,29 @@
  * execution in standard browser environments and deterministic unit testing.
  */
 
+import { EngineStatus } from '../entities/dictation';
 import { ModelInfo } from '../entities/models';
-import { DictationMode, TranscriptionHistoryItem, YapSettings, DictionaryItem } from '../entities/transcription';
+import {
+  DictationMode,
+  TranscriptionHistoryItem,
+  YapSettings,
+  DictionaryItem,
+  NoteItem,
+} from '../entities/transcription';
 
 /**
  * Cleanup function returned when subscribing to IPC events.
  */
 export type IpcUnlistenFn = () => void;
+
+/**
+ * Result returned by local Command Mode AI transformation (`run_command_transform`).
+ */
+export interface CommandTransformResult {
+  output: string;
+  usedLocalSlm: boolean;
+  kind: string;
+}
 
 /**
  * Interface representing system-level IPC operations for Yap ambient dictation.
@@ -112,9 +128,9 @@ export interface ITauriIpc {
   setActiveModel(modelId: string): Promise<void>;
 
   /**
-   * Queries the native backend for overall engine status (e.g. widget visibility, hotkey status).
+   * Queries the native backend for overall engine status (e.g. model connection, pause state, hotkey hook, memory usage).
    */
-  getEngineStatus(): Promise<{ widget_visible?: boolean } | null>;
+  getEngineStatus(): Promise<EngineStatus | null>;
 
   /**
    * Retrieves transcription history from local disk persistence.
@@ -137,6 +153,16 @@ export interface ITauriIpc {
   toggleStarHistoryItem(id: string): Promise<boolean>;
 
   /**
+   * Toggles AI vs raw transcript display flag (`has_reverted_ai`) on a history item.
+   */
+  toggleRevertAiHistoryItem(id: string): Promise<boolean>;
+
+  /**
+   * Enumerates available audio input capture devices on the local host.
+   */
+  getAudioDevices(): Promise<string[]>;
+
+  /**
    * Clears all transcription history items from local disk.
    */
   clearHistory(): Promise<void>;
@@ -149,7 +175,7 @@ export interface ITauriIpc {
   /**
    * Saves or updates a custom vocabulary word or snippet expansion on local disk.
    */
-  saveDictionaryWord(word: string, replacement: string): Promise<void>;
+  saveDictionaryWord(word: string, replacement: string, isSnippet?: boolean): Promise<void>;
 
   /**
    * Deletes a vocabulary word or snippet expansion from local disk.
@@ -165,6 +191,26 @@ export interface ITauriIpc {
    * Persists user configuration and preference settings to local disk.
    */
   saveSettings(settings: YapSettings): Promise<void>;
+
+  /**
+   * Retrieves all persisted local Voice Notes.
+   */
+  getNotes(): Promise<NoteItem[]>;
+
+  /**
+   * Creates or updates a local Voice Note.
+   */
+  saveNote(note: NoteItem): Promise<NoteItem>;
+
+  /**
+   * Deletes a local Voice Note by ID.
+   */
+  deleteNote(id: string): Promise<void>;
+
+  /**
+   * Applies local Command Mode AI transform to selected text or instruction.
+   */
+  runCommandTransform(text: string, instruction: string): Promise<CommandTransformResult>;
 
   /**
    * Subscribes to an IPC event channel.

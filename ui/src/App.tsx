@@ -1,10 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, useState, useEffect } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { invoke } from '@tauri-apps/api/core';
+import { Layers, Play, RotateCcw, Cpu } from 'lucide-react';
 import { FloatingHudPill } from './components/hud/FloatingHudPill';
-import { YapStudio } from './components/studio/YapStudio';
-import { OnboardingWizard } from './components/onboarding/OnboardingWizard';
-import { YapHubWindow } from './components/hub/YapHubWindow';
 import { StudioErrorBoundary } from './components/common/StudioErrorBoundary';
 import {
   hudStateMachine,
@@ -12,45 +10,121 @@ import {
   detectWindowLabel,
   HudContext,
 } from './state/hudStateMachine';
-import { Layers, Play, RotateCcw, Cpu } from 'lucide-react';
+
+// Lazy-load heavyweight desktop views so the #widget overlay WebView starts instantaneously
+// without parsing or evaluating Studio, Hub, or Onboarding bundles.
+const YapStudio = React.lazy(() =>
+  import('./components/studio/YapStudio').then((m) => ({ default: m.YapStudio }))
+);
+const YapHubWindow = React.lazy(() =>
+  import('./components/hub/YapHubWindow').then((m) => ({ default: m.YapHubWindow }))
+);
+const OnboardingWizard = React.lazy(() =>
+  import('./components/onboarding/OnboardingWizard').then((m) => ({ default: m.OnboardingWizard }))
+);
+
+/**
+ * Minimal theme-aware Suspense fallback matching Obsidian Ink (dark) and Paper Mist (light)
+ * so lazy window chunks hydrate without background flash.
+ */
+const StudioShellFallback: React.FC<{ label?: string }> = ({ label = 'Loading workspace...' }) => (
+  <div
+    role="status"
+    aria-live="polite"
+    className="w-full h-full min-h-[280px] flex items-center justify-center bg-yap-bg text-yap-text select-none font-sans"
+  >
+    <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-yap-card border border-yap-border text-xs text-yap-text-muted">
+      <span className="w-2 h-2 rounded-full bg-yap-accent animate-pulse" aria-hidden="true" />
+      <span>{label}</span>
+    </div>
+  </div>
+);
+
+/**
+ * Syncs the document root theme class with persisted `yap-theme` preference immediately
+ * so Suspense fallbacks, ErrorBoundary panels, and standalone Hub windows share the active palette.
+ */
+function syncDocumentThemeClass(): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  let savedTheme: string | null = null;
+  try {
+    savedTheme = window.localStorage.getItem('yap-theme');
+  } catch {
+    // Ignore storage access failures in restricted environments
+  }
+  const isDark = savedTheme !== 'light';
+  document.documentElement.classList.toggle('dark', isDark);
+  document.body.classList.toggle('dark', isDark);
+}
+
+const ONBOARDING_COMPLETE_KEY = 'yap_onboarding_complete';
+
+/**
+ * Resolves the active window label, treating `#hub` hash cleanly alongside `?window=hub`.
+ */
+function resolveActiveWindowLabel(): string {
+  if (typeof window !== 'undefined' && window.location.hash === '#hub') {
+    return 'hub';
+  }
+  return detectWindowLabel();
+}
+
+/**
+ * Determines whether the onboarding wizard should auto-open on startup.
+ * Never auto-opens inside `'widget'` or `'hub'` windows.
+ */
+function shouldAutoOpenOnboarding(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (resolveActiveWindowLabel() !== 'main') return false;
+  try {
+    return window.localStorage.getItem(ONBOARDING_COMPLETE_KEY) !== 'true';
+  } catch {
+    return false;
+  }
+}
 
 /**
  * App - Multi-Window Desktop Entry for Yap.
  *
  * Automatically detects whether the active window is "widget", "hub", or "main":
- * - "widget": Renders the sleek floating HUD pill (FloatingHudPill) with 340x60 glassmorphism.
- * - "hub": Renders the standalone Yap Hub window (Model Manager & Subsystems).
- * - "main": Renders the full desktop application dashboard (YapStudio).
+ * - "widget": Synchronously renders FloatingHudPill with zero Suspense flicker.
+ * - "hub": Lazy-loads the standalone Yap Hub window (Model Manager & Subsystems).
+ * - "main": Lazy-loads the full desktop application dashboard (YapStudio).
  *
  * Includes full support for Tauri v2 multi-window IPC and standalone browser dev mode.
  */
 export const App: React.FC = () => {
-  const [activeWindow, setActiveWindow] = useState<string>(() => detectWindowLabel());
+  const [activeWindow, setActiveWindow] = useState<string>(() => {
+    syncDocumentThemeClass();
+    return resolveActiveWindowLabel();
+  });
   const [isTauri, setIsTauri] = useState<boolean>(false);
-  const [context, setContext] = useState<HudContext>(hudStateMachine.getContext());
-  const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
+  const [context, setContext] = useState<HudContext>(() => hudStateMachine.getContext());
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(shouldAutoOpenOnboarding);
   const [showHub, setShowHub] = useState<boolean>(false);
 
   useEffect(() => {
+    syncDocumentThemeClass();
     setIsTauri(isTauriEnvironment());
 
-    // Subscribe to HUD state machine context
     const unsubscribeContext = hudStateMachine.subscribe(setContext);
 
-    // Initialize Tauri IPC event channels
     let cleanupIpc: (() => void) | undefined;
+    let isDisposed = false;
     hudStateMachine.initTauriIpc().then((cleanup) => {
-      cleanupIpc = cleanup;
+      if (isDisposed) {
+        cleanup();
+      } else {
+        cleanupIpc = cleanup;
+      }
     });
 
-    // Listen for hashchange or popstate if testing window routes in browser
     const handleUrlChange = () => {
-      setActiveWindow(detectWindowLabel());
+      setActiveWindow(resolveActiveWindowLabel());
     };
     window.addEventListener('hashchange', handleUrlChange);
     window.addEventListener('popstate', handleUrlChange);
 
-    // Global F11 key shortcut to toggle full screen mode
     const handleKeyDown = async (e: KeyboardEvent) => {
       if (e.key === 'F11') {
         e.preventDefault();
@@ -62,18 +136,17 @@ export const App: React.FC = () => {
           } catch {
             await invoke('toggle_fullscreen').catch(() => {});
           }
+        } else if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen().catch(() => {});
         } else {
-          if (!document.fullscreenElement) {
-            document.documentElement.requestFullscreen().catch(() => {});
-          } else {
-            document.exitFullscreen().catch(() => {});
-          }
+          document.exitFullscreen().catch(() => {});
         }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
+      isDisposed = true;
       unsubscribeContext();
       if (cleanupIpc) cleanupIpc();
       window.removeEventListener('hashchange', handleUrlChange);
@@ -102,50 +175,60 @@ export const App: React.FC = () => {
     }
   };
 
-  // If Yap Hub modal is active
+  // Lazy Yap Hub modal overlay
   if (showHub) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
         <div className="relative w-full max-w-4xl max-h-[95vh] overflow-y-auto">
-          <YapHubWindow onClose={() => setShowHub(false)} />
+          <StudioErrorBoundary fallbackTitle="Model Hub Window Error" onReset={() => setShowHub(false)}>
+            <Suspense fallback={<StudioShellFallback label="Loading Model Hub..." />}>
+              <YapHubWindow onClose={() => setShowHub(false)} />
+            </Suspense>
+          </StudioErrorBoundary>
         </div>
       </div>
     );
   }
 
-  // If Onboarding modal is active
+  // Lazy Onboarding modal overlay
   if (showOnboarding) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
         <div className="relative w-full max-w-2xl max-h-[95vh] overflow-y-auto">
           <button
+            type="button"
             onClick={() => setShowOnboarding(false)}
-            className="absolute top-4 right-4 z-50 px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs text-white/80 transition-colors"
+            className="absolute top-4 right-4 z-50 px-3 py-1 rounded-full bg-yap-card hover:bg-yap-card-hover border border-yap-border text-xs text-yap-text-muted hover:text-yap-text transition-colors cursor-pointer"
           >
             Close
           </button>
-          <OnboardingWizard onComplete={() => setShowOnboarding(false)} />
+          <StudioErrorBoundary fallbackTitle="Setup Wizard Error" onReset={() => setShowOnboarding(false)}>
+            <Suspense fallback={<StudioShellFallback label="Loading setup..." />}>
+              <OnboardingWizard onComplete={() => setShowOnboarding(false)} />
+            </Suspense>
+          </StudioErrorBoundary>
         </div>
       </div>
     );
   }
 
-  // Standalone Hub Window Route
+  // Standalone Hub Window Route (lazy-loaded)
   if (activeWindow === 'hub') {
     return (
-      <main className="w-screen h-screen bg-zinc-950 p-4 flex items-center justify-center overflow-auto">
+      <main className="w-screen h-screen bg-yap-bg text-yap-text font-sans p-4 flex items-center justify-center overflow-auto">
         <StudioErrorBoundary fallbackTitle="Model Hub Window Error">
-          <YapHubWindow isStandalone={true} />
+          <Suspense fallback={<StudioShellFallback label="Loading Model Hub..." />}>
+            <YapHubWindow isStandalone={true} />
+          </Suspense>
         </StudioErrorBoundary>
       </main>
     );
   }
 
-  // 1. WIDGET WINDOW: Sleek floating 340x60 HUD pill
+  // 1. WIDGET WINDOW: Synchronously mounted floating HUD pill (zero Suspense flicker)
   if (activeWindow === 'widget') {
     return (
-      <main className="w-screen h-screen flex flex-col items-center justify-start bg-transparent overflow-hidden select-none p-1">
-        {/* Sleek Floating HUD Pill */}
+      <main className="w-screen h-screen flex flex-col items-center justify-start bg-transparent overflow-hidden select-none p-1 font-sans">
         <div className="animate-scale-in">
           <StudioErrorBoundary fallbackTitle="Floating HUD Error">
             <FloatingHudPill
@@ -159,14 +242,15 @@ export const App: React.FC = () => {
 
         {/* Browser Developer Controls (Hidden in Tauri) */}
         {!isTauri && (
-          <aside className="mt-4 p-3 max-w-xs w-full bg-zinc-900 border border-zinc-800 rounded-2xl shadow-2xl text-zinc-100 text-xs space-y-2 font-sans font-poppins">
-            <div className="flex items-center justify-between border-b border-zinc-800 pb-1.5">
-              <span className="font-semibold text-zinc-100 text-[11px] flex items-center gap-1">
-                <Layers className="w-3 h-3 text-zinc-400" /> Dev Mode: Widget
+          <aside className="mt-4 p-3 max-w-xs w-full bg-yap-card border border-yap-border rounded-2xl shadow-2xl text-yap-text text-xs space-y-2 font-sans">
+            <div className="flex items-center justify-between border-b border-yap-border pb-1.5">
+              <span className="font-semibold text-yap-text text-[11px] flex items-center gap-1.5">
+                <Layers className="w-3 h-3 text-yap-accent" /> Dev Mode: Widget
               </span>
               <button
+                type="button"
                 onClick={handleToggleDevWindow}
-                className="text-[10px] text-zinc-400 hover:text-zinc-100 underline cursor-pointer"
+                className="text-[10px] text-yap-text-muted hover:text-yap-text underline cursor-pointer"
               >
                 Switch to Studio
               </button>
@@ -174,26 +258,29 @@ export const App: React.FC = () => {
 
             <div className="grid grid-cols-2 gap-1.5">
               <button
+                type="button"
                 onClick={() => hudStateMachine.startBrowserMock()}
                 disabled={context.state !== 'IDLE'}
-                className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-zinc-100 text-zinc-950 hover:bg-white disabled:opacity-40 text-[10px] font-medium transition-colors cursor-pointer"
+                className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-yap-accent text-yap-accent-fg hover:bg-yap-accent-hover disabled:opacity-40 text-[10px] font-semibold transition-colors cursor-pointer"
               >
                 <Play className="w-3 h-3" /> Run Cycle
               </button>
               <button
+                type="button"
                 onClick={() => hudStateMachine.stopBrowserMock()}
-                className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-zinc-100 border border-zinc-700 text-[10px] transition-colors cursor-pointer"
+                className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-yap-card-hover hover:bg-yap-border text-yap-text-muted hover:text-yap-text border border-yap-border text-[10px] transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" /> Reset
               </button>
             </div>
 
-            <div className="pt-1.5 border-t border-zinc-800 flex items-center justify-between">
+            <div className="pt-1.5 border-t border-yap-border flex items-center justify-between">
               <button
+                type="button"
                 onClick={() => setShowHub(true)}
-                className="w-full flex items-center justify-center gap-1.5 px-2 py-1 rounded-lg bg-zinc-800/80 hover:bg-zinc-700 text-zinc-200 text-[10px] font-medium transition-colors cursor-pointer"
+                className="w-full flex items-center justify-center gap-1.5 px-2 py-1 rounded-lg bg-yap-card-hover hover:bg-yap-border text-yap-text text-[10px] font-medium transition-colors cursor-pointer border border-yap-border"
               >
-                <Cpu className="w-3 h-3 text-sky-400" />
+                <Cpu className="w-3 h-3 text-yap-accent" />
                 <span>Open Model Hub</span>
               </button>
             </div>
@@ -203,19 +290,22 @@ export const App: React.FC = () => {
     );
   }
 
-  // 2. MAIN WINDOW: Full Yap Desktop Application Dashboard ("Yap Studio")
+  // 2. MAIN WINDOW: Full Yap Desktop Application Dashboard ("Yap Studio", lazy-loaded)
   return (
-    <div className="w-full min-h-screen bg-zinc-950 text-zinc-100 font-sans font-poppins">
+    <div className="w-full min-h-screen bg-yap-bg text-yap-text font-sans">
       <StudioErrorBoundary fallbackTitle="Yap Studio Dashboard Error">
-        <YapStudio
-          context={context}
-          stateMachine={hudStateMachine}
-          onToggleDevWindow={handleToggleDevWindow}
-          isDevMode={!isTauri}
-          currentWindow={activeWindow}
-        />
+        <Suspense fallback={<StudioShellFallback label="Loading Yap Studio..." />}>
+          <YapStudio
+            context={context}
+            stateMachine={hudStateMachine}
+            onToggleDevWindow={handleToggleDevWindow}
+            isDevMode={!isTauri}
+            currentWindow={activeWindow}
+          />
+        </Suspense>
       </StudioErrorBoundary>
     </div>
   );
 };
+
 export default App;

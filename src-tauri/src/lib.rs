@@ -23,12 +23,14 @@ use tauri_plugin_updater::UpdaterExt;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let model_manager = ModelManager::new("Yap");
-    let model_manager_setup = model_manager.clone();
-    let storage_manager = StorageManager::new("Yap");
-    let is_first_run = !storage_manager.base_dir().join("settings.json").exists();
+    let storage_dir = StorageManager::resolve_storage_dir("Yap");
+    let is_first_run =
+        !storage_dir.join("yap.sqlite").exists() && !storage_dir.join("settings.json").exists();
+    let storage_manager = StorageManager::with_dir(storage_dir);
     let initial_settings = storage_manager.get_settings();
     let initial_launch_on_startup = initial_settings.launch_on_startup;
+    let model_manager = ModelManager::with_active_model("Yap", &initial_settings.ai_model);
+    let model_manager_setup = model_manager.clone();
     let dictation_coordinator = DictationCoordinator::new();
     dictation_coordinator.set_mode(yap_core::DictationMode::from_str(&initial_settings.active_mode));
     let coordinator_setup = dictation_coordinator.clone();
@@ -66,20 +68,24 @@ pub fn run() {
                     eprintln!("[Autostart] Failed to disable autostart: {e}");
                 }
             }
+            let initial_settings = app
+                .try_state::<StorageManager>()
+                .map(|s| s.get_settings())
+                .unwrap_or_default();
 
             // 1. Initialize native system tray icon and menu
             if let Err(e) = tray::setup_tray(&app.handle().clone()) {
                 eprintln!("[Tray] Failed to setup system tray icon: {e}");
             }
 
-            // 2. Configure the widget overlay window with non-activating topmost styles and active monitor positioning
+            // 2. Configure the widget overlay window with non-activating styles and active monitor positioning
             if let Some(widget) = app.get_webview_window("widget") {
                 #[cfg(target_os = "windows")]
                 {
                     if let Ok(tauri_hwnd) = widget.hwnd() {
                         let hwnd = windows::Win32::Foundation::HWND(tauri_hwnd.0 as *mut _);
-                        commands::window::apply_noactivate_styles(hwnd);
-                        commands::window::position_hud_on_active_monitor(hwnd);
+                        commands::window::apply_noactivate_styles(hwnd, initial_settings.widget_always_on_top);
+                        commands::window::position_hud_on_active_monitor(hwnd, initial_settings.widget_always_on_top);
                     }
                 }
                 if let Some(icon) = app.default_window_icon() {
@@ -88,6 +94,7 @@ pub fn run() {
                 // Show the sleek Yap floating widget immediately upon startup without stealing focus
                 let _ = commands::window::show_hud_noactivate(widget);
             }
+            commands::window::apply_always_on_top(&app.handle().clone(), initial_settings.widget_always_on_top);
 
             // 3. Open Studio on first run so new users see onboarding; otherwise keep hidden in tray
             if let Some(main_win) = app.get_webview_window("main") {
@@ -105,7 +112,8 @@ pub fn run() {
             // 4. Connect and auto-initialize the STT model & acoustic fallback
             model_manager_setup.auto_initialize(app.handle().clone());
 
-            // 5. Start native low-level Windows keyboard hook coordinator
+            // 5. Start native low-level Windows keyboard hook coordinator with persisted settings
+            coordinator_setup.apply_settings(&initial_settings);
             coordinator_setup.start(app.handle().clone());
 
             // 6. Check GitHub Releases for app updates in the background and notify UI
@@ -134,6 +142,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::dictation::get_engine_status,
+            commands::dictation::get_audio_devices,
+            commands::dictation::run_command_transform,
             commands::window::show_hud_noactivate,
             commands::window::show_hud,
             commands::window::hide_hud,
@@ -159,12 +169,16 @@ pub fn run() {
             commands::storage::save_history_item,
             commands::storage::delete_history_item,
             commands::storage::toggle_star_history_item,
+            commands::storage::toggle_revert_ai_history_item,
             commands::storage::clear_history,
             commands::storage::get_dictionary,
             commands::storage::save_dictionary_word,
             commands::storage::delete_dictionary_word,
             commands::storage::get_settings,
             commands::storage::save_settings,
+            commands::storage::get_notes,
+            commands::storage::save_note,
+            commands::storage::delete_note,
             commands::updater::check_for_update,
             commands::updater::install_update
         ])

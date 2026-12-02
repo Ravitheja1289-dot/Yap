@@ -9,10 +9,16 @@
 
 import { WebSpeechRecognitionAdapter } from '../infrastructure/speech/WebSpeechRecognitionAdapter';
 import { HudStateMachine } from './hudStateMachine';
+import { EngineStatus } from '../core/entities/dictation';
 import { IAudioEngine, AudioFrameCallback } from '../core/ports/IAudioEngine';
-import { ITauriIpc, IpcUnlistenFn } from '../core/ports/ITauriIpc';
+import { ITauriIpc, IpcUnlistenFn, CommandTransformResult } from '../core/ports/ITauriIpc';
 import { ModelInfo } from '../core/entities/models';
-import { TranscriptionHistoryItem, YapSettings, DictionaryItem } from '../core/entities/transcription';
+import {
+  TranscriptionHistoryItem,
+  YapSettings,
+  DictionaryItem,
+  NoteItem,
+} from '../core/entities/transcription';
 
 class MockAudioEngine implements IAudioEngine {
   private capturing = false;
@@ -105,13 +111,21 @@ class TestTauriIpc implements ITauriIpc {
     this.activeModelId = modelId;
   }
 
-  async getEngineStatus(): Promise<{ widget_visible?: boolean } | null> {
-    return { widget_visible: true };
+  async getEngineStatus(): Promise<EngineStatus | null> {
+    return {
+      status: 'ready',
+      model_connected: true,
+      is_paused: false,
+      hook_active: true,
+      audio_device_active: true,
+      widget_visible: true,
+    };
   }
 
   public mockHistory: TranscriptionHistoryItem[] = [];
   public mockDictionary: DictionaryItem[] = [];
   public mockSettings: YapSettings | null = null;
+  public mockNotes: NoteItem[] = [];
 
   async getHistory(): Promise<TranscriptionHistoryItem[]> {
     return [...this.mockHistory];
@@ -135,6 +149,22 @@ class TestTauriIpc implements ITauriIpc {
       return item;
     });
     return starred;
+  }
+
+  async toggleRevertAiHistoryItem(id: string): Promise<boolean> {
+    let reverted = false;
+    this.mockHistory = this.mockHistory.map((item) => {
+      if (item.id === id) {
+        reverted = !item.hasRevertedAi;
+        return { ...item, hasRevertedAi: reverted };
+      }
+      return item;
+    });
+    return reverted;
+  }
+
+  async getAudioDevices(): Promise<string[]> {
+    return ['Default Mic (System Default)'];
   }
 
   async clearHistory(): Promise<void> {
@@ -166,6 +196,23 @@ class TestTauriIpc implements ITauriIpc {
     this.mockSettings = settings;
   }
 
+  async getNotes(): Promise<NoteItem[]> {
+    return [...this.mockNotes];
+  }
+
+  async saveNote(note: NoteItem): Promise<NoteItem> {
+    this.mockNotes = [note, ...this.mockNotes.filter((n) => n.id !== note.id)];
+    return note;
+  }
+
+  async deleteNote(id: string): Promise<void> {
+    this.mockNotes = this.mockNotes.filter((n) => n.id !== id);
+  }
+
+  async runCommandTransform(text: string, instruction: string): Promise<CommandTransformResult> {
+    return { output: text || instruction, usedLocalSlm: false, kind: 'Polish' };
+  }
+
   async listen<T>(_channel: string, _handler: (payload: T) => void): Promise<IpcUnlistenFn> {
     return () => {};
   }
@@ -173,69 +220,123 @@ class TestTauriIpc implements ITauriIpc {
   async emit<T>(_channel: string, _payload?: T): Promise<void> {}
 }
 
+class MockBrowserSpeechRecognition {
+  public static activeInstance: MockBrowserSpeechRecognition | null = null;
+  public continuous = false;
+  public interimResults = false;
+  public lang = 'en-US';
+  public onresult: ((event: unknown) => void) | null = null;
+  public onspeechstart: (() => void) | null = null;
+  public onspeechend: (() => void) | null = null;
+  public onerror: ((event: unknown) => void) | null = null;
+
+  public start(): void {
+    MockBrowserSpeechRecognition.activeInstance = this;
+  }
+
+  public stop(): void {
+    this.onspeechend?.();
+  }
+
+  public emitTranscript(text: string, isFinal: boolean): void {
+    this.onspeechstart?.();
+    this.onresult?.({
+      resultIndex: 0,
+      results: [{ isFinal, 0: { transcript: text } }],
+    });
+  }
+}
+
+function assertCheck(condition: boolean, message: string): void {
+  if (!condition) {
+    throw new Error(`Assertion failed: ${message}`);
+  }
+}
+
 export async function runVoiceRecognitionPipelineTest(): Promise<boolean> {
   console.log('[TEST] Starting Voice Recognition Pipeline Verification...');
 
-  const mockAudio = new MockAudioEngine();
-  const speechAdapter = new WebSpeechRecognitionAdapter();
-  const mockIpc = new TestTauriIpc();
+  const globalRef = globalThis as unknown as { window?: { SpeechRecognition?: unknown } };
+  const prevWindow = globalRef.window;
+  globalRef.window = {
+    SpeechRecognition: MockBrowserSpeechRecognition,
+  };
 
-  const stateMachine = new HudStateMachine('AUTO_POLISH', mockAudio, speechAdapter, mockIpc);
+  try {
+    const mockAudio = new MockAudioEngine();
+    const speechAdapter = new WebSpeechRecognitionAdapter();
+    const mockIpc = new TestTauriIpc();
 
-  // 1. Verify Model Connection
-  const models = await stateMachine.checkModelStatus();
-  console.assert(models.length === 2, 'Must load 2 models from status');
-  console.assert(models[0].installed === true, 'tiny.en must be installed');
-  console.log('✓ Model status and connection verified.');
+    const stateMachine = new HudStateMachine('AUTO_POLISH', mockAudio, speechAdapter, mockIpc);
 
-  // 2. Start Live Voice Pipeline
-  await stateMachine.startLiveVoice('VS Code');
-  console.assert(stateMachine.getContext().state === 'LISTENING', 'State must be LISTENING');
-  console.assert(mockAudio.isCapturing(), 'Audio capture must be active');
-  console.assert(speechAdapter.isListening(), 'Speech recognizer must be listening');
-  console.log('✓ Live voice capture initialized.');
+    // 1. Verify Model Connection
+    const models = await stateMachine.checkModelStatus();
+    assertCheck(models.length === 2, 'Must load 2 models from status');
+    assertCheck(models[0].installed === true, 'tiny.en must be installed');
+    console.log('✓ Model status and connection verified.');
 
-  // 3. Simulate Microphone FFT Audio Frames during active speech
-  // Frame 1: ambient silence
-  mockAudio.simulateFrame(0.01);
-  console.assert(stateMachine.getContext().rmsAmplitude === 0.01, 'RMS must reflect ambient silence');
+    // 2. Start Live Voice Pipeline
+    await stateMachine.startLiveVoice('VS Code');
+    assertCheck(stateMachine.getContext().state === 'LISTENING', 'State must be LISTENING');
+    assertCheck(mockAudio.isCapturing(), 'Audio capture must be active');
+    assertCheck(speechAdapter.isListening(), 'Speech recognizer must be listening');
+    console.log('✓ Live voice capture initialized.');
 
-  // Frame 2-5: Active vocal speech (RMS > 0.04)
-  for (let i = 0; i < 5; i++) {
-    mockAudio.simulateFrame(0.22);
-    // Give event loop time to dispatch
-    await new Promise((r) => setTimeout(r, 40));
-  }
-
-  // Check interim tokens streamed
-  const streamText = stateMachine.getContext().transcriptionStream;
-  console.assert(streamText.length > 0, `Interim tokens must be streaming, got: '${streamText}'`);
-  console.log(`✓ Interim token streaming active: "LIVE: ${streamText}"`);
-
-  // 4. Verify Silence VAD Detection (1.4s silence after user speaks)
-  console.log('✓ User stops speaking. Simulating 1.5s silence for VAD cessation detection...');
-  // Feed ambient quiet frames (rms < 0.02)
-  for (let i = 0; i < 16; i++) {
+    // 3. Simulate Microphone FFT Audio Frames + WebSpeech transcript tokens during active speech
     mockAudio.simulateFrame(0.01);
-    await new Promise((r) => setTimeout(r, 100));
+    assertCheck(stateMachine.getContext().rmsAmplitude === 0.01, 'RMS must reflect ambient silence');
+
+    MockBrowserSpeechRecognition.activeInstance?.emitTranscript('Hello world', false);
+    for (let i = 0; i < 5; i++) {
+      mockAudio.simulateFrame(0.22);
+      await new Promise((r) => setTimeout(r, 40));
+    }
+
+    const streamText = stateMachine.getContext().transcriptionStream;
+    assertCheck(streamText.length > 0, `Interim tokens must be streaming, got: '${streamText}'`);
+    console.log(`✓ Interim token streaming active: "LIVE: ${streamText}"`);
+
+    // 4. Verify Silence VAD Detection (1.4s silence after user speaks)
+    console.log('✓ User stops speaking. Simulating 1.5s silence for VAD cessation detection...');
+    for (let i = 0; i < 16; i++) {
+      mockAudio.simulateFrame(0.01);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+
+    assertCheck(
+      mockIpc.injectedTexts.length > 0,
+      'Injected text array must not be empty after silence VAD'
+    );
+    const injected = mockIpc.injectedTexts[0];
+    assertCheck(injected.length > 0, 'Injected text must contain transcription');
+    console.log(`✓ Silence VAD successfully triggered auto-stop & injected text: "${injected}"`);
+
+    // 5. Verify State machine transitioned to SUCCESS or RESET
+    const finalState = stateMachine.getContext().state;
+    assertCheck(
+      finalState === 'SUCCESS' || finalState === 'IDLE',
+      `State must be SUCCESS or IDLE, got ${finalState}`
+    );
+    assertCheck(
+      stateMachine.getContext().history.length > 0,
+      'History must record completed dictation item'
+    );
+    console.log('✓ History item saved with latency telemetry.');
+
+    stateMachine.cleanup();
+
+    console.log('====================================================');
+    console.log(' ALL VOICE RECOGNITION PIPELINE CHECKS PASSED (100%)');
+    console.log('====================================================');
+    return true;
+  } finally {
+    MockBrowserSpeechRecognition.activeInstance = null;
+    if (prevWindow === undefined) {
+      delete globalRef.window;
+    } else {
+      globalRef.window = prevWindow;
+    }
   }
-
-  // The 1.4s silence timer should have fired onSilenceDetected, stopping capture and injecting text
-  console.assert(mockIpc.injectedTexts.length > 0, 'Injected text array must not be empty after silence VAD');
-  const injected = mockIpc.injectedTexts[0];
-  console.assert(injected.length > 0, 'Injected text must contain transcription');
-  console.log(`✓ Silence VAD successfully triggered auto-stop & injected text: "${injected}"`);
-
-  // 5. Verify State machine transitioned to SUCCESS or RESET
-  const finalState = stateMachine.getContext().state;
-  console.assert(finalState === 'SUCCESS' || finalState === 'IDLE', `State must be SUCCESS or IDLE, got ${finalState}`);
-  console.assert(stateMachine.getContext().history.length > 0, 'History must record completed dictation item');
-  console.log('✓ History item saved with latency telemetry.');
-
-  console.log('====================================================');
-  console.log(' ALL VOICE RECOGNITION PIPELINE CHECKS PASSED (100%)');
-  console.log('====================================================');
-  return true;
 }
 
 // Auto-run if executed directly in node / tsx

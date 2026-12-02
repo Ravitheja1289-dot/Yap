@@ -5,7 +5,8 @@
 //! - Custom vocabulary and snippet macro dictionary management.
 //! - User settings configuration persistence.
 
-use crate::storage_manager::{DictionaryItem, HistoryItem, Settings, StorageManager};
+use crate::dictation_coordinator::DictationCoordinator;
+use crate::storage_manager::{DictionaryItem, HistoryItem, NoteItem, Settings, StorageManager};
 
 /// Tauri Command: Retrieves all saved transcription history records.
 ///
@@ -23,17 +24,23 @@ pub fn get_history(
 
 /// Tauri Command: Persists a completed transcription item to local disk.
 ///
+/// Respects the user's `zero_retention` setting by returning `Ok(())` without persisting
+/// when ephemeral mode is enabled.
+///
 /// # Arguments
 /// * `storage` - Managed Tauri state containing [`StorageManager`].
 /// * `item` - The transcription item payload to save.
 ///
 /// # Returns
-/// * `Ok(())` on successful persistence.
+/// * `Ok(())` on successful persistence (or when skipped due to `zero_retention`).
 #[tauri::command]
 pub fn save_history_item(
     storage: tauri::State<StorageManager>,
     item: HistoryItem,
 ) -> Result<(), String> {
+    if storage.get_settings().zero_retention {
+        return Ok(());
+    }
     storage.save_history_item(item);
     Ok(())
 }
@@ -106,6 +113,7 @@ pub fn get_dictionary(
 /// * `storage` - Managed Tauri state containing [`StorageManager`].
 /// * `word` - Spoken word, trigger token, or phrase.
 /// * `replacement` - Polished replacement or macro snippet expansion.
+/// * `is_snippet` - Optional explicit snippet flag; inferred heuristically when `None`.
 ///
 /// # Returns
 /// * `Ok(())` on successful persistence.
@@ -114,8 +122,9 @@ pub fn save_dictionary_word(
     storage: tauri::State<StorageManager>,
     word: String,
     replacement: String,
+    is_snippet: Option<bool>,
 ) -> Result<(), String> {
-    storage.save_dictionary_word(&word, &replacement);
+    storage.save_dictionary_word_with_options(&word, &replacement, is_snippet, "USER");
     Ok(())
 }
 
@@ -150,25 +159,21 @@ pub fn get_settings(
     Ok(storage.get_settings())
 }
 
-/// Tauri Command: Persists updated user configuration and preferences to disk.
-///
-/// # Arguments
-/// * `storage` - Managed Tauri state containing [`StorageManager`].
-/// * `settings` - Updated configuration payload.
-///
-/// # Returns
-/// * `Ok(())` on successful persistence.
+/// Tauri Command: Persists updated user configuration and applies live runtime effects
+/// (`hotkey` hook hot-reload, `silence_threshold`, `audio_device`, `active_mode`,
+/// `widget_always_on_top`, and Windows startup registration).
 #[tauri::command]
 pub fn save_settings(
     app: tauri::AppHandle,
     storage: tauri::State<StorageManager>,
-    coordinator: tauri::State<crate::DictationCoordinator>,
+    coordinator: tauri::State<DictationCoordinator>,
     settings: Settings,
 ) -> Result<(), String> {
     use tauri_plugin_autostart::ManagerExt;
 
-    let mode = yap_core::DictationMode::from_str(&settings.active_mode);
-    coordinator.set_mode(mode);
+    storage.save_settings(settings.clone());
+    coordinator.apply_settings(&settings);
+    crate::commands::window::apply_always_on_top(&app, settings.widget_always_on_top);
 
     let autolaunch = app.autolaunch();
     let autostart_res = if settings.launch_on_startup {
@@ -180,6 +185,37 @@ pub fn save_settings(
         eprintln!("[Autostart] Failed to update startup registration: {e}");
     }
 
-    storage.save_settings(settings);
+    Ok(())
+}
+
+/// Tauri Command: Toggles `has_reverted_ai` on a history entry so the UI can swap
+/// between polished AI/Rule output and the raw STT transcript.
+#[tauri::command]
+pub fn toggle_revert_ai_history_item(
+    id: String,
+    storage: tauri::State<StorageManager>,
+) -> Result<bool, String> {
+    Ok(storage.toggle_revert_ai_history_item(&id))
+}
+
+/// Tauri Command: Retrieves all local Voice Notes persisted in SQLite.
+#[tauri::command]
+pub fn get_notes(storage: tauri::State<StorageManager>) -> Result<Vec<NoteItem>, String> {
+    Ok(storage.get_notes())
+}
+
+/// Tauri Command: Creates or updates a local Voice Note.
+#[tauri::command]
+pub fn save_note(
+    note: NoteItem,
+    storage: tauri::State<StorageManager>,
+) -> Result<NoteItem, String> {
+    Ok(storage.save_note(note))
+}
+
+/// Tauri Command: Deletes a local Voice Note by ID.
+#[tauri::command]
+pub fn delete_note(id: String, storage: tauri::State<StorageManager>) -> Result<(), String> {
+    storage.delete_note(&id);
     Ok(())
 }

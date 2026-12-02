@@ -66,8 +66,8 @@ impl ContextProfile {
                 "[CONTEXT: DOCUMENTS & EMAIL (Gmail/Word/Google Docs)]\n\
                  - High polish, professional corporate prose, full grammatical precision.\n\
                  - If greeting or sign-off is dictated, format with proper salutation and line breaks:\n\
-                   \"hi mark comma thanks for the update period best regards comma ravi\" ->\n\
-                   \"Hi Mark,\\n\\nThanks for the update.\\n\\nBest regards,\\nRavi\"\n\
+                   \"hi mark comma thanks for the update period best regards comma alex\" ->\n\
+                   \"Hi Mark,\\n\\nThanks for the update.\\n\\nBest regards,\\nAlex\"\n\
                  - If speaker lists sequential items (\"first ... second ... third ...\"), format into bulleted markdown points.\n\
                  - Ensure impeccable capitalization, semicolon, and em-dash usage."
             }

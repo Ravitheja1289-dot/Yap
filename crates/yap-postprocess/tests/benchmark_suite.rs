@@ -49,10 +49,17 @@ fn test_all_35_benchmark_cases() {
         "Benchmark suite must contain exactly 35 test cases"
     );
 
-    let tier1_engine = Tier1Engine::new();
+    let mut tier1_engine = Tier1Engine::new();
+    tier1_engine
+        .dictionary_mut()
+        .add_snippet("insert zoom link", "https://example.com/meet");
     let self_corr_resolver = DeterministicSelfCorrectionResolver::new();
     let prompt_builder = Tier2PromptBuilder::default();
-    let postprocessor = YapPostProcessor::new();
+    let mut postprocessor = YapPostProcessor::new();
+    postprocessor
+        .tier1_mut()
+        .dictionary_mut()
+        .add_snippet("insert zoom link", "https://example.com/meet");
 
     // Warm-up pass to initialize all LazyLock static regexes
     for tc in &suite.test_cases {
@@ -353,7 +360,10 @@ fn test_numbers_dates_currencies() {
 
 #[test]
 fn test_dictionary_and_snippets() {
-    let engine = Tier1Engine::new();
+    let mut engine = Tier1Engine::new();
+    engine
+        .dictionary_mut()
+        .add_snippet("insert zoom link", "https://example.com/meet");
 
     // DICT-001
     let d1 = engine.process(
@@ -379,7 +389,7 @@ fn test_dictionary_and_snippets() {
     let s1 = engine.process("here is the meeting link colon insert zoom link", "");
     assert_eq!(
         s1.text,
-        "Here is the meeting link: https://zoom.us/j/9876543210"
+        "Here is the meeting link: https://example.com/meet"
     );
 }
 

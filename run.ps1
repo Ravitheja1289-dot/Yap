@@ -134,22 +134,49 @@ function Test-Prerequisites {
     }
 }
 
-function Start-DesktopDev {
-    Write-Host "`n[*] Starting Yap Desktop Application (Tauri Dev)..." -ForegroundColor Cyan
-    node ui\node_modules\@tauri-apps\cli\tauri.js dev
-}
+function Initialize-WhisperBindgenEnv {
+    if (-not $env:CMAKE_GENERATOR) {
+        $env:CMAKE_GENERATOR = "Visual Studio 17 2022"
+    }
 
-function Start-BrowserDev {
-    Write-Host "`n[*] Starting Yap Studio & Widget Preview (Vite Dev)..." -ForegroundColor Cyan
-    Push-Location "ui"
-    try {
-        npm run dev
-    } finally {
-        Pop-Location
+    if (-not $env:LIBCLANG_PATH) {
+        $clangCandidates = Get-ChildItem -Path "$env:LOCALAPPDATA\Programs\Python\Python*\Lib\site-packages\clang\native" -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending
+        if ($clangCandidates) {
+            $env:LIBCLANG_PATH = ($clangCandidates[0].FullName -replace '\\', '/')
+        }
+    }
+
+    if (-not $env:BINDGEN_EXTRA_CLANG_ARGS) {
+        $fso = New-Object -ComObject Scripting.FileSystemObject -ErrorAction SilentlyContinue
+        $includes = @()
+
+        $msvcRoot = Get-ChildItem -Path "C:\Program Files*\Microsoft Visual Studio\*\*\VC\Tools\MSVC\*\include" -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | Select-Object -First 1
+        if ($msvcRoot -and $fso) {
+            $includes += "-I$($fso.GetFolder($msvcRoot.FullName).ShortPath -replace '\\', '/')"
+        }
+
+        $sdkRoot = Get-ChildItem -Path "C:\Program Files*\Windows Kits\10\Include\*" -ErrorAction SilentlyContinue |
+            Where-Object { Test-Path (Join-Path $_.FullName "ucrt") } |
+            Sort-Object Name -Descending | Select-Object -First 1
+        if ($sdkRoot -and $fso) {
+            foreach ($sub in @("ucrt", "shared", "um")) {
+                $p = Join-Path $sdkRoot.FullName $sub
+                if (Test-Path $p) {
+                    $includes += "-I$($fso.GetFolder($p).ShortPath -replace '\\', '/')"
+                }
+            }
+        }
+
+        if ($includes.Count -gt 0) {
+            $env:BINDGEN_EXTRA_CLANG_ARGS = ($includes -join " ")
+        }
     }
 }
 
 function Invoke-AllTests {
+    Initialize-WhisperBindgenEnv
     Write-Host "`n[*] Running Rust Workspace Tests..." -ForegroundColor Cyan
     cargo test --workspace
     if ($LASTEXITCODE -ne 0) {
@@ -161,6 +188,10 @@ function Invoke-AllTests {
     Push-Location "ui"
     try {
         npm run build
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        Write-Host "`n[*] Running Voice Recognition Pipeline Integration Test..." -ForegroundColor Cyan
+        npm test
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     } finally {
         Pop-Location
     }
@@ -169,6 +200,7 @@ function Invoke-AllTests {
 }
 
 function Invoke-DesktopBuild {
+    Initialize-WhisperBindgenEnv
     Write-Host "`n[*] Building production Yap desktop executable and Windows installers..." -ForegroundColor Cyan
     node ui\node_modules\@tauri-apps\cli\tauri.js build
     if ($LASTEXITCODE -ne 0) {
@@ -183,6 +215,21 @@ function Invoke-DesktopBuild {
     }
 }
 
+function Start-DesktopDev {
+    Initialize-WhisperBindgenEnv
+    Write-Host "`n[*] Starting Yap Desktop Application (Tauri Dev)..." -ForegroundColor Cyan
+    node ui\node_modules\@tauri-apps\cli\tauri.js dev
+}
+
+function Start-BrowserDev {
+    Write-Host "`n[*] Starting Yap Studio & Widget Preview (Vite Dev)..." -ForegroundColor Cyan
+    Push-Location "ui"
+    try {
+        npm run dev
+    } finally {
+        Pop-Location
+    }
+}
 # Main Execution Flow
 Write-YapHeader
 $requireNative = ($Mode -ne 'browser')

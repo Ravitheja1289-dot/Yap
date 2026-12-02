@@ -11,22 +11,82 @@ import {
   Loader2,
   XCircle,
   Zap,
+  ShieldCheck,
+  ArrowUpRight,
+  HardDrive,
 } from 'lucide-react';
 import {
   HudStateMachine,
   DictationMode,
   YapSettings,
   HudContext,
+  ModelInfo,
 } from '../../state/hudStateMachine';
 
-interface SettingsModalProps {
+/**
+ * Props for the {@link SettingsModal} component.
+ */
+export interface SettingsModalProps {
+  /** Current persisted application settings. */
   settings: YapSettings;
+  /** Currently active dictation polishing mode. */
   mode: DictationMode;
+  /** Central HUD state machine controller. */
   stateMachine: HudStateMachine;
+  /** Callback invoked to close the settings dialog. */
   onClose: () => void;
+  /** Optional callback to open the full Yap Model Hub view. */
   onOpenHub?: () => void;
 }
 
+interface DictationModeOption {
+  value: DictationMode;
+  label: string;
+}
+
+const DICTATION_MODE_OPTIONS: readonly DictationModeOption[] = [
+  { value: 'AUTO_POLISH', label: 'Auto Polish' },
+  { value: 'RAW', label: 'Raw' },
+  { value: 'CODE', label: 'Code' },
+  { value: 'FORMAL', label: 'Formal' },
+];
+
+const TRIGGER_KEYS: readonly string[] = [
+  'Caps Lock (Hold to Dictate)',
+  'Ctrl + Win (Hold to Dictate)',
+  'Right Alt (Hold to Dictate)',
+  'Right Ctrl (Hold to Dictate)',
+  'Ctrl + Space (Toggle)',
+];
+
+const DEFAULT_AUDIO_DEVICES: readonly string[] = [
+  'Default Mic (System Default)',
+];
+
+const RETENTION_OPTIONS: readonly { value: number; label: string }[] = [
+  { value: 0, label: 'Indefinite' },
+  { value: 7, label: '7 days' },
+  { value: 30, label: '30 days' },
+  { value: 90, label: '90 days' },
+];
+
+function getModelProfileText(model: ModelInfo): string {
+  switch (model.id) {
+    case 'tiny.en':
+      return '~45ms • Ultra-Fast';
+    case 'base.en':
+      return '~75ms • Balanced';
+    case 'small.en':
+      return '~140ms • High-Precision';
+    default:
+      return `${model.size_mb} MB • Local GGML`;
+  }
+}
+
+/**
+ * Modal dialog for configuring Yap trigger hotkeys, dictation polishing,
+ * local privacy/retention policies, and offline Whisper GGML speech models.
+ */
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
   mode,
@@ -34,27 +94,61 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   onOpenHub,
 }) => {
-  const [context, setContext] = useState<HudContext>(stateMachine.getContext());
+  const [context, setContext] = useState<HudContext>(() => stateMachine.getContext());
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [detectedAudioDevices, setDetectedAudioDevices] = useState<string[]>([...DEFAULT_AUDIO_DEVICES]);
 
   useEffect(() => {
     return stateMachine.subscribe(setContext);
   }, [stateMachine]);
 
-  const { models, activeModelId, isDownloadingModel, modelDownloadProgress } = context;
+  useEffect(() => {
+    let active = true;
+    stateMachine
+      .getAudioDevices()
+      .then((devices) => {
+        if (!active || !Array.isArray(devices) || devices.length === 0) return;
+        setDetectedAudioDevices(
+          devices.includes('Default Mic (System Default)')
+            ? devices
+            : ['Default Mic (System Default)', ...devices]
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [stateMachine]);
 
-  const triggerKeys = [
-    'Caps Lock (Hold to Dictate)',
-    'Right Alt (Hold to Dictate)',
-    'F8 (Toggle Dictation)',
-    'Double-Tap Left Ctrl',
-  ];
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+    };
 
-  const audioDevices = [
-    'Default Mic (Realtek High Definition)',
-    'USB Condenser Microphone (Studio Pro)',
-    'Headset Microphone (Bluetooth Audio)',
-  ];
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [onClose]);
+
+  const {
+    models,
+    activeModelId,
+    isDownloadingModel,
+    modelDownloadProgress,
+    modelError,
+  } = context;
+
+  const installedCount = models.filter((m) => m.installed).length;
+  const triggerOptions = TRIGGER_KEYS.includes(settings.hotkey)
+    ? TRIGGER_KEYS
+    : [settings.hotkey, ...TRIGGER_KEYS];
+  const audioDeviceOptions = detectedAudioDevices.includes(settings.audioDevice)
+    ? detectedAudioDevices
+    : [settings.audioDevice, ...detectedAudioDevices];
 
   const handleModeChange = (newMode: DictationMode) => {
     stateMachine.transition({ type: 'SET_MODE', mode: newMode });
@@ -65,211 +159,376 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-fade-in select-none">
-      <div className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto bg-yap-card border border-yap-border rounded-2xl p-6 sm:p-7 shadow-2xl space-y-5 transition-colors">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/50 dark:bg-black/75 backdrop-blur-sm p-4 animate-fade-in select-none"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-modal-title"
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-xl max-h-[90vh] overflow-y-auto bg-yap-card border border-yap-border rounded-2xl p-6 sm:p-7 shadow-2xl space-y-5 text-yap-text transition-colors"
+      >
         {/* Header */}
-        <div className="flex items-center justify-between pb-3.5 border-b border-yap-border">
+        <div className="flex items-start justify-between gap-4 pb-3.5 border-b border-yap-border">
           <div>
-            <h2 className="text-base font-semibold text-yap-text tracking-tight">Yap Settings & Preferences</h2>
-            <p className="text-xs text-yap-text-muted mt-0.5">Configure your local audio engine, triggers, and AI models</p>
+            <h2
+              id="settings-modal-title"
+              className="text-base font-semibold text-yap-text tracking-tight"
+            >
+              Yap Settings &amp; Preferences
+            </h2>
+            <p className="text-xs text-yap-text-muted mt-0.5">
+              Configure triggers, local privacy policies, and offline speech models
+            </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg bg-yap-card-hover hover:bg-yap-border text-yap-text-muted hover:text-yap-text border border-yap-border transition-colors cursor-pointer"
+            aria-label="Close settings"
+            className="p-1.5 rounded-lg bg-yap-input-bg hover:bg-yap-card-hover text-yap-text-muted hover:text-yap-text border border-yap-input-border transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600/40 dark:focus-visible:ring-teal-400/40"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Setting 1: Dictation Mode */}
-        <div className="space-y-2">
-          <label className="text-xs font-medium text-yap-text flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-yap-text-muted" />
-            <span>Default Dictation Mode</span>
-          </label>
-          <div className="grid grid-cols-2 gap-2">
-            {(['AUTO_POLISH', 'RAW', 'CODE', 'FORMAL'] as DictationMode[]).map((m) => (
-              <button
-                key={m}
-                onClick={() => handleModeChange(m)}
-                className={`flex items-center justify-between p-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                  mode === m
-                    ? 'bg-yap-badge-bg text-yap-badge-text border border-yap-badge-bg shadow-sm'
-                    : 'bg-yap-card-hover hover:bg-yap-border text-yap-text-muted border border-yap-border'
-                }`}
-              >
-                <span>{m.replace('_', ' ')}</span>
-                {mode === m && <Check className="w-3.5 h-3.5 text-yap-badge-text" />}
-              </button>
-            ))}
+        {/* Section 1: Trigger & Dictation */}
+        <section className="rounded-xl bg-yap-input-bg border border-yap-input-border p-4 space-y-4">
+          <div className="flex items-center gap-2 pb-2 border-b border-yap-border">
+            <Sparkles className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+            <h3 className="text-xs font-semibold text-yap-text">Trigger &amp; Dictation</h3>
           </div>
-        </div>
 
-        {/* Setting 2: Trigger Hotkey */}
-        <div className="space-y-2">
-          <label className="text-xs font-medium text-yap-text flex items-center gap-1.5">
-            <Keyboard className="w-3.5 h-3.5 text-yap-text-muted" />
-            <span>Activation Trigger Key</span>
-          </label>
-          <select
-            value={settings.hotkey}
-            onChange={(e) => handleUpdateSetting({ hotkey: e.target.value })}
-            className="w-full px-3 py-2 rounded-xl bg-yap-input-bg border border-yap-input-border text-xs text-yap-text focus:outline-none focus:border-yap-border cursor-pointer transition-colors"
-          >
-            {triggerKeys.map((k) => (
-              <option key={k} value={k}>
-                {k}
-              </option>
-            ))}
-          </select>
-        </div>
+          {/* Default dictation mode selector */}
+          <div className="space-y-2">
+            <span className="text-xs font-medium text-yap-text block">
+              Default dictation mode
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              {DICTATION_MODE_OPTIONS.map((option) => {
+                const isSelected = mode === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => handleModeChange(option.value)}
+                    className={`flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-teal-500/10 text-teal-700 dark:text-teal-400 border-teal-600/35 dark:border-teal-400/35 shadow-sm'
+                        : 'bg-yap-card hover:bg-yap-card-hover text-yap-text-muted hover:text-yap-text border-yap-border'
+                    }`}
+                  >
+                    <span>{option.label}</span>
+                    {isSelected && (
+                      <Check className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-        {/* Setting 3: Audio Input Device */}
-        <div className="space-y-2">
-          <label className="text-xs font-medium text-yap-text flex items-center gap-1.5">
-            <Mic className="w-3.5 h-3.5 text-yap-text-muted" />
-            <span>Audio Input Device</span>
-          </label>
-          <select
-            value={settings.audioDevice}
-            onChange={(e) => handleUpdateSetting({ audioDevice: e.target.value })}
-            className="w-full px-3 py-2 rounded-xl bg-yap-input-bg border border-yap-input-border text-xs text-yap-text focus:outline-none focus:border-yap-border cursor-pointer transition-colors"
-          >
-            {audioDevices.map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Setting 4: Real-time Model Management Card (Requirement 4) */}
-        <div className="space-y-3 pt-1 border-t border-yap-border">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-semibold text-yap-text flex items-center gap-1.5">
-              <Cpu className="w-3.5 h-3.5 text-sky-400" />
-              <span>Offline Speech Recognition Models</span>
+          {/* Activation trigger key */}
+          <div className="space-y-1.5">
+            <label
+              htmlFor="yap-trigger-key"
+              className="text-xs font-medium text-yap-text flex items-center gap-1.5"
+            >
+              <Keyboard className="w-3.5 h-3.5 text-yap-text-muted shrink-0" />
+              <span>Activation trigger key</span>
             </label>
+            <select
+              id="yap-trigger-key"
+              value={settings.hotkey}
+              onChange={(e) => handleUpdateSetting({ hotkey: e.target.value })}
+              className="w-full px-3 py-2 rounded-xl bg-yap-card border border-yap-border text-xs text-yap-text focus:outline-none focus:border-teal-600/50 dark:focus:border-teal-400/50 cursor-pointer transition-colors"
+            >
+              {triggerOptions.map((keyOption) => (
+                <option key={keyOption} value={keyOption}>
+                  {keyOption}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Audio input device select */}
+          <div className="space-y-1.5">
+            <label
+              htmlFor="yap-audio-device"
+              className="text-xs font-medium text-yap-text flex items-center gap-1.5"
+            >
+              <Mic className="w-3.5 h-3.5 text-yap-text-muted shrink-0" />
+              <span>Audio input device</span>
+            </label>
+            <select
+              id="yap-audio-device"
+              value={settings.audioDevice}
+              onChange={(e) => handleUpdateSetting({ audioDevice: e.target.value })}
+              className="w-full px-3 py-2 rounded-xl bg-yap-card border border-yap-border text-xs text-yap-text focus:outline-none focus:border-teal-600/50 dark:focus:border-teal-400/50 cursor-pointer transition-colors"
+            >
+              {audioDeviceOptions.map((device) => (
+                <option key={device} value={device}>
+                  {device}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Toggles */}
+          <div className="space-y-3 pt-2 border-t border-yap-border">
+            <label className="flex items-center justify-between gap-4 cursor-pointer">
+              <span className="flex flex-col">
+                <span className="text-xs font-medium text-yap-text">
+                  Auto-paste into target window
+                </span>
+                <span className="text-[11px] text-yap-text-dim">
+                  Injects text directly into the active foreground application
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={settings.autoPaste}
+                onChange={(e) => handleUpdateSetting({ autoPaste: e.target.checked })}
+                className="w-4 h-4 accent-teal-600 dark:accent-teal-400 rounded cursor-pointer shrink-0"
+              />
+            </label>
+
+            <label className="flex items-center justify-between gap-4 cursor-pointer">
+              <span className="flex flex-col">
+                <span className="text-xs font-medium text-yap-text">
+                  Audio chimes feedback
+                </span>
+                <span className="text-[11px] text-yap-text-dim">
+                  Play subtle auditory cues on start, stop, and injection
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={settings.soundEffects}
+                onChange={(e) => handleUpdateSetting({ soundEffects: e.target.checked })}
+                className="w-4 h-4 accent-teal-600 dark:accent-teal-400 rounded cursor-pointer shrink-0"
+              />
+            </label>
+
+            <label className="flex items-center justify-between gap-4 cursor-pointer">
+              <span className="flex flex-col">
+                <span className="text-xs font-medium text-yap-text">
+                  Launch on startup
+                </span>
+                <span className="text-[11px] text-yap-text-dim">
+                  Automatically start Yap in the background when you sign in
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={Boolean(settings.launchOnStartup)}
+                onChange={(e) => handleUpdateSetting({ launchOnStartup: e.target.checked })}
+                className="w-4 h-4 accent-teal-600 dark:accent-teal-400 rounded cursor-pointer shrink-0"
+              />
+            </label>
+          </div>
+        </section>
+
+        {/* Section 2: Privacy & Retention */}
+        <section className="rounded-xl bg-yap-input-bg border border-yap-input-border p-4 space-y-3.5">
+          <div className="flex items-center gap-2 pb-2 border-b border-yap-border">
+            <ShieldCheck className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+            <h3 className="text-xs font-semibold text-yap-text">Privacy &amp; Retention</h3>
+          </div>
+
+          <label className="flex items-center justify-between gap-4 cursor-pointer">
+            <span className="flex flex-col">
+              <span className="text-xs font-medium text-yap-text">
+                Zero retention (ephemeral mode)
+              </span>
+              <span className="text-[11px] text-yap-text-dim">
+                Never persist dictated transcripts to local disk history
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              checked={Boolean(settings.zeroRetention)}
+              onChange={(e) => handleUpdateSetting({ zeroRetention: e.target.checked })}
+              className="w-4 h-4 accent-teal-600 dark:accent-teal-400 rounded cursor-pointer shrink-0"
+            />
+          </label>
+
+          <div className="flex items-center justify-between gap-4">
+            <label htmlFor="yap-retention-days" className="flex flex-col">
+              <span className="text-xs font-medium text-yap-text">History retention</span>
+              <span className="text-[11px] text-yap-text-dim">
+                Automatically prune transcripts older than selected days
+              </span>
+            </label>
+            <select
+              id="yap-retention-days"
+              value={settings.retentionDays ?? 0}
+              disabled={Boolean(settings.zeroRetention)}
+              onChange={(e) => handleUpdateSetting({ retentionDays: Number(e.target.value) })}
+              className="px-2.5 py-1.5 rounded-xl bg-yap-card border border-yap-border text-xs font-mono tabular-nums text-yap-text focus:outline-none focus:border-teal-600/50 dark:focus:border-teal-400/50 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
+            >
+              {RETENTION_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-teal-500/10 border border-teal-600/35 dark:border-teal-400/35 text-[11px] font-medium text-teal-700 dark:text-teal-400">
+            <HardDrive className="w-3.5 h-3.5 shrink-0" />
+            <span>Local disk storage only • Zero cloud sync</span>
+          </div>
+        </section>
+
+        {/* Section 3: Models & Shortcuts */}
+        <section className="rounded-xl bg-yap-input-bg border border-yap-input-border p-4 space-y-3.5">
+          <div className="flex items-center justify-between gap-3 pb-2 border-b border-yap-border">
             <div className="flex items-center gap-2">
-              <span className="text-[10px] font-mono text-yap-text-muted">
-                {models.filter((m) => m.installed).length} of {models.length} Installed
+              <Cpu className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+              <h3 className="text-xs font-semibold text-yap-text">Models &amp; Shortcuts</h3>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <span className="text-[11px] font-mono tabular-nums text-yap-text-muted">
+                {installedCount} of {models.length} installed
               </span>
               {onOpenHub && (
                 <button
+                  type="button"
                   onClick={() => {
                     onClose();
                     onOpenHub();
                   }}
-                  className="px-2 py-0.5 rounded-md bg-zinc-800 hover:bg-zinc-700 text-sky-400 text-[10px] font-medium transition-colors cursor-pointer border border-zinc-700"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-yap-card hover:bg-yap-card-hover text-teal-700 dark:text-teal-400 text-[11px] font-medium border border-yap-border hover:border-teal-600/35 dark:hover:border-teal-400/35 transition-colors cursor-pointer"
                 >
-                  Full Hub ↗
+                  <span>Open Hub</span>
+                  <ArrowUpRight className="w-3 h-3" />
                 </button>
               )}
             </div>
           </div>
 
-          {/* Live Progress Bar when downloading */}
+          {/* Model Error Banner */}
+          {modelError && (
+            <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/25 text-xs text-red-600 dark:text-red-400">
+              {modelError}
+            </div>
+          )}
+
+          {/* Active Download Progress Banner */}
           {isDownloadingModel && modelDownloadProgress && (
-            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2 animate-fade-in">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-amber-300 flex items-center gap-1.5">
-                  <Loader2 className="w-3 h-3 animate-spin" />
+            <div className="p-3 rounded-xl bg-teal-500/10 border border-teal-600/35 dark:border-teal-400/35 space-y-2 animate-fade-in">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-teal-700 dark:text-teal-400 flex items-center gap-1.5">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                   <span>Downloading {modelDownloadProgress.model_name}</span>
                 </span>
-                <div className="flex items-center gap-2 font-mono text-[10px]">
-                  <span className="text-sky-400 font-bold">{modelDownloadProgress.speed_mbps.toFixed(1)} MB/s</span>
-                  <span className="text-yap-text-muted">
-                    {(modelDownloadProgress.downloaded_bytes / (1024 * 1024)).toFixed(1)} / {(modelDownloadProgress.total_bytes / (1024 * 1024)).toFixed(1)} MB
+                <div className="flex items-center gap-2 font-mono tabular-nums text-[11px]">
+                  <span className="text-teal-700 dark:text-teal-400 font-semibold">
+                    {modelDownloadProgress.speed_mbps.toFixed(1)} MB/s
                   </span>
-                  <span className="text-amber-400 font-bold">{modelDownloadProgress.percent}%</span>
+                  <span className="text-yap-text-muted">
+                    {(modelDownloadProgress.downloaded_bytes / (1024 * 1024)).toFixed(1)} /{' '}
+                    {(modelDownloadProgress.total_bytes / (1024 * 1024)).toFixed(1)} MB
+                  </span>
+                  <span className="text-yap-text font-semibold">
+                    {modelDownloadProgress.percent}%
+                  </span>
                 </div>
               </div>
 
-              {/* Progress Bar */}
-              <div className="w-full h-2 bg-black/60 rounded-full overflow-hidden border border-white/5 relative">
+              <div className="w-full h-2 bg-yap-card rounded-full overflow-hidden border border-yap-border">
                 <div
-                  className="h-full bg-gradient-to-r from-amber-500 via-orange-400 to-amber-300 rounded-full transition-all duration-150 relative overflow-hidden"
-                  style={{ width: `${modelDownloadProgress.percent}%` }}
-                >
-                  <div className="absolute inset-0 bg-white/20 animate-pulse" />
-                </div>
+                  className="h-full bg-teal-600 dark:bg-teal-400 rounded-full transition-all duration-150"
+                  style={{
+                    width: `${Math.max(0, Math.min(100, modelDownloadProgress.percent))}%`,
+                  }}
+                />
               </div>
 
               <div className="flex justify-end pt-0.5">
                 <button
-                  onClick={() => stateMachine.cancelModelDownload()}
-                  className="flex items-center gap-1 text-[10px] text-red-400 hover:text-red-300 cursor-pointer"
+                  type="button"
+                  onClick={() => void stateMachine.cancelModelDownload()}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300 transition-colors cursor-pointer"
                 >
-                  <XCircle className="w-3 h-3" />
+                  <XCircle className="w-3.5 h-3.5" />
                   <span>Cancel Download</span>
                 </button>
               </div>
             </div>
           )}
 
-          {/* Model Selector and Cards List */}
+          {/* Speech Recognition Model Rows */}
           <div className="space-y-2">
             {models.map((model) => {
               const isCurrentActive = model.id === activeModelId;
-              const isThisDownloading =
+              const modelFamily = (model.id.split('.')[0] ?? model.id).toLowerCase();
+              const isThisDownloading = Boolean(
                 isDownloadingModel &&
-                modelDownloadProgress &&
-                modelDownloadProgress.model_name.toLowerCase().includes(model.id.split('.')[0]);
+                  modelDownloadProgress &&
+                  modelDownloadProgress.model_name.toLowerCase().includes(modelFamily)
+              );
 
               return (
                 <div
                   key={model.id}
-                  className={`p-3 rounded-xl border transition-all ${
+                  className={`p-3 rounded-xl border transition-colors ${
                     isCurrentActive
-                      ? 'bg-yap-card-hover border-sky-500/40'
-                      : 'bg-yap-input-bg border-yap-input-border'
+                      ? 'bg-teal-500/10 border-teal-600/35 dark:border-teal-400/35'
+                      : 'bg-yap-card border-yap-border'
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div
-                        className={`w-2 h-2 rounded-full ${
-                          model.installed ? 'bg-emerald-400' : 'bg-zinc-600'
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          model.installed
+                            ? 'bg-teal-600 dark:bg-teal-400'
+                            : isThisDownloading
+                            ? 'bg-teal-500 animate-pulse'
+                            : 'bg-yap-text-dim'
                         }`}
                       />
-                      <span className="text-xs font-semibold text-yap-text">
-                        {model.name.split('•')[0].trim()}
+                      <span className="text-xs font-semibold text-yap-text truncate">
+                        {model.name.split('•')[0]?.trim() ?? model.name}
+                      </span>
+                      <span className="text-[10px] font-mono text-yap-text-dim">
+                        {model.filename}
                       </span>
                       {model.id === 'base.en' && (
-                        <span className="px-1.5 py-0.2 rounded-md bg-amber-500/20 text-amber-300 text-[9px] font-medium border border-amber-500/30">
+                        <span className="px-1.5 py-0.5 rounded-md bg-teal-500/10 text-teal-700 dark:text-teal-400 text-[10px] font-medium border border-teal-600/30 dark:border-teal-400/30">
                           Recommended
                         </span>
                       )}
-                      <span className="text-[10px] font-mono text-yap-text-muted">
+                      <span className="text-[10px] font-mono tabular-nums text-yap-text-muted">
                         ({model.size_mb} MB)
                       </span>
                     </div>
 
-                    {/* Installed Status Badge */}
-                    <div className="flex items-center gap-2">
+                    {/* Status Badge */}
+                    <div className="shrink-0">
                       {model.installed ? (
-                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 text-[10px] font-mono font-medium border border-emerald-500/25">
+                        <span className="px-2 py-0.5 rounded-full bg-teal-500/10 text-teal-700 dark:text-teal-400 text-[10px] font-mono font-medium border border-teal-600/30 dark:border-teal-400/30">
                           Ready
                         </span>
                       ) : isThisDownloading ? (
-                        <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 text-[10px] font-mono font-medium border border-amber-500/25 animate-pulse">
+                        <span className="px-2 py-0.5 rounded-full bg-teal-500/10 text-teal-700 dark:text-teal-400 text-[10px] font-mono font-medium border border-teal-600/30 dark:border-teal-400/30 animate-pulse">
                           Downloading...
                         </span>
                       ) : (
-                        <span className="px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-500 text-[10px] font-mono">
-                          Not Installed
+                        <span className="px-2 py-0.5 rounded-full bg-yap-input-bg text-yap-text-dim text-[10px] font-mono border border-yap-input-border">
+                          Not installed
                         </span>
                       )}
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between mt-2 pt-2 border-t border-yap-border text-[11px]">
-                    <span className="text-[10px] text-yap-text-muted font-mono">
-                      {model.id === 'tiny.en'
-                        ? '~45ms • Ultra-Fast'
-                        : model.id === 'base.en'
-                        ? '~75ms • Balanced'
-                        : '~140ms • High-Precision'}
+                  <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-yap-border text-[11px]">
+                    <span className="text-[11px] text-yap-text-muted font-mono tabular-nums">
+                      {getModelProfileText(model)}
                     </span>
 
                     {/* Action buttons */}
@@ -278,55 +537,65 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <>
                           {!isCurrentActive ? (
                             <button
-                              onClick={() => stateMachine.setActiveModel(model.id)}
-                              className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-medium border border-zinc-700 transition-colors cursor-pointer flex items-center gap-1"
+                              type="button"
+                              onClick={() => {
+                                setConfirmDeleteId(null);
+                                stateMachine.setActiveModel(model.id);
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-yap-input-bg hover:bg-yap-card-hover text-yap-text text-[11px] font-medium border border-yap-input-border transition-colors cursor-pointer inline-flex items-center gap-1"
                             >
-                              <Zap className="w-2.5 h-2.5 text-amber-400" />
+                              <Zap className="w-3 h-3 text-teal-700 dark:text-teal-400" />
                               <span>Switch Model</span>
                             </button>
                           ) : (
-                            <span className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-400 text-[10px] font-semibold">
-                              ✓ Active
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-500/10 text-teal-700 dark:text-teal-400 border border-teal-600/30 dark:border-teal-400/30 text-[10px] font-semibold">
+                              <Check className="w-3 h-3" />
+                              <span>Active</span>
                             </span>
                           )}
 
                           {confirmDeleteId === model.id ? (
                             <div className="flex items-center gap-1">
                               <button
+                                type="button"
                                 onClick={() => {
-                                  stateMachine.deleteModel(model.id);
+                                  void stateMachine.deleteModel(model.id);
                                   setConfirmDeleteId(null);
                                 }}
-                                className="px-2 py-0.5 rounded-md bg-red-600 text-white text-[10px] font-bold cursor-pointer"
+                                className="px-2 py-0.5 rounded-md bg-red-600 hover:bg-red-700 text-white text-[10px] font-semibold cursor-pointer transition-colors"
                               >
                                 Delete
                               </button>
                               <button
+                                type="button"
                                 onClick={() => setConfirmDeleteId(null)}
-                                className="px-1.5 py-0.5 rounded-md bg-zinc-800 text-zinc-400 text-[10px] cursor-pointer"
+                                className="px-2 py-0.5 rounded-md bg-yap-input-bg hover:bg-yap-card-hover text-yap-text-muted border border-yap-input-border text-[10px] cursor-pointer transition-colors"
                               >
                                 Cancel
                               </button>
                             </div>
                           ) : (
                             <button
+                              type="button"
                               onClick={() => setConfirmDeleteId(model.id)}
-                              disabled={isCurrentActive && models.filter((m) => m.installed).length <= 1}
-                              className="p-1 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer disabled:opacity-20 disabled:cursor-not-allowed"
-                              title="Delete Model"
+                              disabled={isCurrentActive && installedCount <= 1}
+                              aria-label={`Delete ${model.filename}`}
+                              title="Delete model"
+                              className="p-1 rounded-lg text-yap-text-dim hover:text-red-600 dark:hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer disabled:opacity-25 disabled:cursor-not-allowed"
                             >
-                              <Trash2 className="w-3 h-3" />
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           )}
                         </>
                       ) : (
                         <button
-                          onClick={() => stateMachine.startModelDownload(model.id)}
+                          type="button"
+                          onClick={() => void stateMachine.startModelDownload(model.id)}
                           disabled={isDownloadingModel}
-                          className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-black text-[11px] font-semibold transition-all cursor-pointer flex items-center gap-1"
+                          className="px-3 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white dark:bg-teal-400 dark:hover:bg-teal-300 dark:text-zinc-950 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-semibold transition-colors cursor-pointer inline-flex items-center gap-1"
                         >
                           <Download className="w-3 h-3 stroke-[2.5]" />
-                          <span>Download Model</span>
+                          <span>{isThisDownloading ? 'Downloading...' : 'Download'}</span>
                         </button>
                       )}
                     </div>
@@ -335,86 +604,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               );
             })}
           </div>
-        </div>
 
-        {/* Setting 5: Toggles */}
-        <div className="space-y-3 pt-2 border-t border-yap-border">
-          <div className="flex items-center justify-between">
-            <div className="flex flex-col">
-              <span className="text-xs font-medium text-yap-text">Auto-Paste into Target Window</span>
-              <span className="text-[11px] text-yap-text-dim">Injects text directly into active foreground application</span>
-            </div>
-            <input
-              type="checkbox"
-              checked={settings.autoPaste}
-              onChange={(e) => handleUpdateSetting({ autoPaste: e.target.checked })}
-              className="w-4 h-4 accent-yap-badge-bg rounded cursor-pointer"
-            />
+          {/* Keyboard Shortcuts Summary Row */}
+          <div className="pt-2 border-t border-yap-border flex flex-wrap items-center justify-between gap-2 text-[11px] text-yap-text-muted">
+            <span className="inline-flex items-center gap-1.5">
+              <kbd className="px-1.5 py-0.5 rounded-md bg-yap-card border border-yap-border border-b-2 font-mono text-[10px] font-medium text-yap-text shadow-sm">
+                Caps Lock
+              </kbd>
+              <span className="font-mono tabular-nums">hold &gt;250ms</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <kbd className="px-1.5 py-0.5 rounded-md bg-yap-card border border-yap-border border-b-2 font-mono text-[10px] font-medium text-yap-text shadow-sm">
+                Esc
+              </kbd>
+              <span>cancel</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <kbd className="px-1.5 py-0.5 rounded-md bg-yap-card border border-yap-border border-b-2 font-mono text-[10px] font-medium text-yap-text shadow-sm">
+                F11
+              </kbd>
+              <span>fullscreen</span>
+            </span>
           </div>
-
-          <div className="flex items-center justify-between">
-            <div className="flex flex-col">
-              <span className="text-xs font-medium text-yap-text">Audio Chimes Feedback</span>
-              <span className="text-[11px] text-yap-text-dim">Play subtle auditory cues on start, end, and paste</span>
-            </div>
-            <input
-              type="checkbox"
-              checked={settings.soundEffects}
-              onChange={(e) => handleUpdateSetting({ soundEffects: e.target.checked })}
-              className="w-4 h-4 accent-yap-badge-bg rounded cursor-pointer"
-            />
-          </div>
-
-          <div className="flex items-center justify-between">
-            <div className="flex flex-col">
-              <span className="text-xs font-medium text-yap-text">Launch on Startup</span>
-              <span className="text-[11px] text-yap-text-dim">Automatically start Yap in the background when you sign in</span>
-            </div>
-            <input
-              type="checkbox"
-              checked={Boolean(settings.launchOnStartup)}
-              onChange={(e) => handleUpdateSetting({ launchOnStartup: e.target.checked })}
-              className="w-4 h-4 accent-yap-badge-bg rounded cursor-pointer"
-            />
-          </div>
-
-          <div className="flex items-center justify-between">
-            <div className="flex flex-col">
-              <span className="text-xs font-medium text-yap-text">Zero Retention (Ephemeral Mode)</span>
-              <span className="text-[11px] text-yap-text-dim">Never persist dictated transcripts to local disk history</span>
-            </div>
-            <input
-              type="checkbox"
-              checked={Boolean(settings.zeroRetention)}
-              onChange={(e) => handleUpdateSetting({ zeroRetention: e.target.checked })}
-              className="w-4 h-4 accent-yap-badge-bg rounded cursor-pointer"
-            />
-          </div>
-
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex flex-col">
-              <span className="text-xs font-medium text-yap-text">History Retention</span>
-              <span className="text-[11px] text-yap-text-dim">Automatically prune transcripts older than selected days</span>
-            </div>
-            <select
-              value={settings.retentionDays ?? 0}
-              disabled={Boolean(settings.zeroRetention)}
-              onChange={(e) => handleUpdateSetting({ retentionDays: Number(e.target.value) })}
-              className="px-2.5 py-1.5 rounded-xl bg-yap-input-bg border border-yap-input-border text-xs text-yap-text focus:outline-none focus:border-yap-border cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-            >
-              <option value={0}>Indefinite</option>
-              <option value={7}>7 days</option>
-              <option value={30}>30 days</option>
-              <option value={90}>90 days</option>
-            </select>
-          </div>
-        </div>
+        </section>
 
         {/* Footer */}
-        <div className="flex justify-end pt-2">
+        <div className="flex justify-end pt-1">
           <button
+            type="button"
             onClick={onClose}
-            className="px-5 py-2 rounded-xl bg-yap-badge-bg hover:opacity-90 text-yap-badge-text text-xs font-semibold shadow-sm transition-colors cursor-pointer"
+            className="px-5 py-2 rounded-xl bg-yap-badge-bg hover:opacity-90 text-yap-badge-text text-xs font-semibold shadow-sm transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600/40 dark:focus-visible:ring-teal-400/40"
           >
             Done
           </button>

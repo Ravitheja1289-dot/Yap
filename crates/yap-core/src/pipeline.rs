@@ -140,7 +140,8 @@ impl YapPipeline {
 
         // 5. Direct Win32 Unicode SendInput Injection
         if do_inject && !normalized_text.is_empty() {
-            TextInjector::inject(&normalized_text, context.as_ref())?;
+            let inject_ctx = context.unwrap_or_default();
+            TextInjector::inject(&normalized_text, &inject_ctx)?;
         }
         let t5 = Instant::now();
 

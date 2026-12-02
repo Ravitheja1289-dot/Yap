@@ -14,7 +14,10 @@ pub mod normalizer;
 pub mod pipeline;
 pub mod trigger;
 
-pub use audio_buffer::{AudioPreRollBuffer, AudioSessionRecorder, FinalizedAudioBuffer};
+pub use audio_buffer::{
+    AudioPreRollBuffer, AudioSessionRecorder, FinalizedAudioBuffer, DEFAULT_PRE_ROLL_MS,
+    DEFAULT_SAMPLE_RATE,
+};
 pub use metrics::{BenchmarkReport, LatencySummary, PipelineBreakdownMs, PipelineTimestamps, TrialResult};
 pub use normalizer::Tier1Normalizer;
 pub use pipeline::VerticalSlicePipeline;

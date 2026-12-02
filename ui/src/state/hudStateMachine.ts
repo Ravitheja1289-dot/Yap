@@ -13,7 +13,6 @@
 import {
   DictationState,
   HudState,
-  VisualizerMode,
   AudioEnergy,
   TranscriptChunk,
   HudContext,
@@ -31,7 +30,6 @@ import {
   LatencyBreakdown,
   TranscriptionHistoryItem,
   TranscriptionItem,
-  FilterTag,
   YapSettings,
   DictionaryItem,
   DEFAULT_SETTINGS,
@@ -52,7 +50,6 @@ export type AudioFrameCallback = (data: { rms: number; frequencyBands: number[] 
 export type {
   DictationState,
   HudState,
-  VisualizerMode,
   AudioEnergy,
   TranscriptChunk,
   HudContext,
@@ -65,7 +62,6 @@ export type {
   LatencyBreakdown,
   TranscriptionHistoryItem,
   TranscriptionItem,
-  FilterTag,
   YapSettings,
   DictionaryItem,
   IpcUnlistenFn,
@@ -94,6 +90,13 @@ export function detectWindowLabel(): string {
 }
 
 const INITIAL_HISTORY: TranscriptionHistoryItem[] = [];
+const FALLBACK_BAND_FACTORS: readonly number[] = [
+  0.5, 0.691, 0.854, 0.962, 1.0, 0.962, 0.854, 0.691,
+];
+
+function isValidNumberArray(value: unknown): value is number[] {
+  return Array.isArray(value) && value.length > 0 && typeof value[0] === 'number';
+}
 
 /**
  * HUD State Machine managing voice dictation workflows, real-time waveform updates,
@@ -109,6 +112,7 @@ export class HudStateMachine {
   private durationIntervalId: ReturnType<typeof setInterval> | null = null;
   private downloadSimTimer: ReturnType<typeof setInterval> | null = null;
   private resetTimerId: ReturnType<typeof setTimeout> | null = null;
+  private readonly fallbackBandBuffer: number[] = [0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08];
 
   constructor(
     initialMode: DictationMode = 'AUTO_POLISH',
@@ -175,6 +179,13 @@ export class HudStateMachine {
       activeModelId: storedActiveModel,
       isDownloadingModel: false,
       modelDownloadProgress: null,
+      isHandsFree: false,
+      isCommandMode: false,
+      modelConnected: false,
+      isPaused: false,
+      hookActive: true,
+      audioDeviceActive: false,
+      memoryUsageMb: null,
     };
   }
 
@@ -240,10 +251,7 @@ export class HudStateMachine {
 
     switch (event.type) {
       case 'START_RECORDING':
-        if (this.resetTimerId) {
-          clearTimeout(this.resetTimerId);
-          this.resetTimerId = null;
-        }
+        this.clearResetTimer();
         this.currentContext = {
           ...prev,
           state: 'LISTENING',
@@ -253,6 +261,8 @@ export class HudStateMachine {
           targetApp: event.targetApp || prev.targetApp,
           errorMessage: undefined,
           rmsAmplitude: 0.15,
+          isHandsFree: Boolean(event.handsFree),
+          isCommandMode: Boolean(event.commandMode),
         };
         break;
 
@@ -262,23 +272,14 @@ export class HudStateMachine {
             event.frequencyBands && event.frequencyBands.length > 0
               ? event.frequencyBands
               : prev.frequencyBands;
-          this.currentContext = {
-            ...prev,
-            rmsAmplitude: event.rms,
-            frequencyBands: bands,
-          };
+          this.currentContext.rmsAmplitude = event.rms;
+          this.currentContext.frequencyBands = bands;
 
           // Dispatch to unmanaged audio visualizer callbacks directly
-          for (const cb of this.audioFrameCallbacks) {
-            try {
-              cb({ rms: event.rms, frequencyBands: bands });
-            } catch (err) {
-              console.error('[HUD State Machine] Audio frame callback error:', err);
-            }
-          }
+          this.emitAudioFrameToSubscribers(event.rms, bands);
         }
         // Decouple audio frame events from React state:
-        // Do NOT call this.notify() on 60-120Hz AUDIO_FRAME events to prevent UI re-render churn!
+        // Never call this.notifyListeners() on 40-120Hz AUDIO_FRAME events to prevent UI re-render churn!
         return;
 
       case 'UPDATE_DURATION':
@@ -331,13 +332,7 @@ export class HudStateMachine {
           state: 'SUCCESS',
           history: updatedHistory,
         };
-        if (this.resetTimerId) clearTimeout(this.resetTimerId);
-        this.resetTimerId = setTimeout(() => {
-          this.resetTimerId = null;
-          if (this.currentContext.state === 'SUCCESS') {
-            this.transition({ type: 'RESET' });
-          }
-        }, 1200);
+        this.scheduleResetTimer(1200, 'SUCCESS');
         break;
       }
 
@@ -347,13 +342,7 @@ export class HudStateMachine {
           state: 'ERROR',
           errorMessage: event.message,
         };
-        if (this.resetTimerId) clearTimeout(this.resetTimerId);
-        this.resetTimerId = setTimeout(() => {
-          this.resetTimerId = null;
-          if (this.currentContext.state === 'ERROR') {
-            this.transition({ type: 'RESET' });
-          }
-        }, 2500);
+        this.scheduleResetTimer(2500, 'ERROR');
         break;
 
       case 'SET_MODE': {
@@ -381,6 +370,7 @@ export class HudStateMachine {
       }
 
       case 'RESET':
+        this.clearResetTimer();
         this.currentContext = {
           ...prev,
           state: 'IDLE',
@@ -390,6 +380,8 @@ export class HudStateMachine {
           errorMessage: undefined,
           rmsAmplitude: 0.0,
           frequencyBands: [0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08],
+          isHandsFree: false,
+          isCommandMode: false,
         };
         break;
 
@@ -434,6 +426,27 @@ export class HudStateMachine {
         });
         this.tauriIpc.toggleStarHistoryItem(event.id).catch((err) => {
           console.warn('[HUD State Machine] toggleStarHistoryItem error:', err);
+        });
+        if (typeof window !== 'undefined' && window.localStorage) {
+          try {
+            window.localStorage.setItem('yap_history', JSON.stringify(updated));
+          } catch {
+            // Ignore
+          }
+        }
+        this.currentContext = { ...prev, history: updated };
+        break;
+      }
+
+      case 'TOGGLE_REVERT_AI_HISTORY': {
+        const updated = prev.history.map((item) => {
+          if (item.id === event.id) {
+            return { ...item, hasRevertedAi: !item.hasRevertedAi };
+          }
+          return item;
+        });
+        this.tauriIpc.toggleRevertAiHistoryItem(event.id).catch((err) => {
+          console.warn('[HUD State Machine] toggleRevertAiHistoryItem error:', err);
         });
         if (typeof window !== 'undefined' && window.localStorage) {
           try {
@@ -569,7 +582,7 @@ export class HudStateMachine {
       }
     }
 
-    this.notify();
+    this.notifyListeners();
   }
 
   /**
@@ -578,6 +591,36 @@ export class HudStateMachine {
    */
   public emitAudioFrame(rms: number, frequencyBands: number[]): void {
     this.transition({ type: 'AUDIO_FRAME', rms, frequencyBands });
+  }
+
+  /**
+   * Invokes registered unmanaged audio frame listeners directly without touching React state.
+   */
+  private emitAudioFrameToSubscribers(rms: number, frequencyBands: number[]): void {
+    for (const cb of this.audioFrameCallbacks) {
+      try {
+        cb({ rms, frequencyBands });
+      } catch (err) {
+        console.error('[HUD State Machine] Audio frame callback error:', err);
+      }
+    }
+  }
+
+  private clearResetTimer(): void {
+    if (this.resetTimerId !== null) {
+      clearTimeout(this.resetTimerId);
+      this.resetTimerId = null;
+    }
+  }
+
+  private scheduleResetTimer(delayMs: number, expectedState: 'SUCCESS' | 'ERROR'): void {
+    this.clearResetTimer();
+    this.resetTimerId = setTimeout(() => {
+      this.resetTimerId = null;
+      if (this.currentContext.state === expectedState) {
+        this.transition({ type: 'RESET' });
+      }
+    }, delayMs);
   }
 
   private startDurationTimer(): void {
@@ -607,6 +650,8 @@ export class HudStateMachine {
     }
 
     try {
+      let hasReceivedPrimaryAudioFrame = false;
+
       const handleAudioPayload = (payload: unknown) => {
         let rms = 0.2;
         let bands: number[] | undefined;
@@ -615,37 +660,46 @@ export class HudStateMachine {
           rms = payload;
         } else if (payload && typeof payload === 'object') {
           const obj = payload as Record<string, unknown>;
-          if (typeof obj.level === 'number') rms = obj.level;
-          else if (typeof obj.rms === 'number') rms = obj.rms;
+          if (typeof obj.rms === 'number') rms = obj.rms;
+          else if (typeof obj.level === 'number') rms = obj.level;
           else if (typeof obj.amplitude === 'number') rms = obj.amplitude;
 
-          if (Array.isArray(obj.frequency_bands)) {
-            bands = obj.frequency_bands as number[];
-          } else if (Array.isArray(obj.frequencyBands)) {
-            bands = obj.frequencyBands as number[];
-          } else if (Array.isArray(obj.bands)) {
-            bands = obj.bands as number[];
+          if (isValidNumberArray(obj.frequencyBands)) {
+            bands = obj.frequencyBands;
+          } else if (isValidNumberArray(obj.frequency_bands)) {
+            bands = obj.frequency_bands;
+          } else if (isValidNumberArray(obj.bands)) {
+            bands = obj.bands;
           }
         }
 
-        if (!bands || bands.length === 0) {
-          bands = Array.from({ length: 8 }, (_, i) => {
-            const factor = 0.5 + 0.5 * Math.sin((i / 8) * Math.PI);
-            return Math.min(1.0, Math.max(0.08, rms * factor * (0.8 + Math.random() * 0.4)));
-          });
+        if (!bands) {
+          // Populate scratch buffer in-place to avoid allocating new arrays at 40-120Hz
+          for (let i = 0; i < 8; i++) {
+            const val = rms * FALLBACK_BAND_FACTORS[i] * (0.85 + Math.random() * 0.3);
+            this.fallbackBandBuffer[i] = val > 1.0 ? 1.0 : val < 0.08 ? 0.08 : val;
+          }
+          bands = this.fallbackBandBuffer;
         }
 
         this.emitAudioFrame(rms, bands);
       };
 
-      // 1. Real-time Audio Frame & Level Metering (yap://audio-frame & yap://audio-level)
-      const unlistenAudioFrame = await this.tauriIpc.listen<unknown>('yap://audio-frame', handleAudioPayload);
+      // 1. Primary Real-time Audio Frame Channel (yap://audio-frame)
+      //    Suppress redundant yap://audio-level fallback once primary frames are streaming.
+      const unlistenAudioFrame = await this.tauriIpc.listen<unknown>('yap://audio-frame', (payload) => {
+        hasReceivedPrimaryAudioFrame = true;
+        handleAudioPayload(payload);
+      });
       this.unlistenFns.push(unlistenAudioFrame);
 
-      const unlistenAudioLevel = await this.tauriIpc.listen<unknown>('yap://audio-level', handleAudioPayload);
+      const unlistenAudioLevel = await this.tauriIpc.listen<unknown>('yap://audio-level', (payload) => {
+        if (hasReceivedPrimaryAudioFrame) return;
+        handleAudioPayload(payload);
+      });
       this.unlistenFns.push(unlistenAudioLevel);
 
-      // 2. Generic Yap & HUD Events
+      // 2. Generic Yap HUD Events
       const unlistenYapEvent = await this.tauriIpc.listen<HudEvent>('yap://hud_event', (payload) => {
         if (payload && payload.type) {
           this.transition(payload);
@@ -653,50 +707,7 @@ export class HudStateMachine {
       });
       this.unlistenFns.push(unlistenYapEvent);
 
-      const unlistenHud = await this.tauriIpc.listen<HudEvent>('tauri://hud_event', (payload) => {
-        if (payload && payload.type) {
-          this.transition(payload);
-        }
-      });
-      this.unlistenFns.push(unlistenHud);
-
-      const unlistenAltHud = await this.tauriIpc.listen<HudEvent>('hud_event', (payload) => {
-        if (payload && payload.type) {
-          this.transition(payload);
-        }
-      });
-      this.unlistenFns.push(unlistenAltHud);
-
-      // 3. Audio Metering / Waveform Legacy Channels
-      const unlistenWaveform = await this.tauriIpc.listen<{
-        rms: number;
-        frequencyBands?: number[];
-      }>('tauri://waveform', (payload) => {
-        if (payload) {
-          this.transition({
-            type: 'AUDIO_FRAME',
-            rms: payload.rms,
-            frequencyBands: payload.frequencyBands,
-          });
-        }
-      });
-      this.unlistenFns.push(unlistenWaveform);
-
-      const unlistenAltWaveform = await this.tauriIpc.listen<{
-        rms: number;
-        frequencyBands?: number[];
-      }>('waveform_data', (payload) => {
-        if (payload) {
-          this.transition({
-            type: 'AUDIO_FRAME',
-            rms: payload.rms,
-            frequencyBands: payload.frequencyBands,
-          });
-        }
-      });
-      this.unlistenFns.push(unlistenAltWaveform);
-
-      // 4. Streaming Transcription Channels
+      // 3. Streaming Transcription Channel
       const unlistenYapTranscript = await this.tauriIpc.listen<{ text: string } | string>(
         'yap://transcription_stream',
         (payload) => {
@@ -708,18 +719,7 @@ export class HudStateMachine {
       );
       this.unlistenFns.push(unlistenYapTranscript);
 
-      const unlistenTranscript = await this.tauriIpc.listen<{ text: string } | string>(
-        'tauri://transcription_stream',
-        (payload) => {
-          const text = typeof payload === 'string' ? payload : payload?.text;
-          if (text !== undefined) {
-            this.transition({ type: 'PARTIAL_TRANSCRIPTION', text });
-          }
-        }
-      );
-      this.unlistenFns.push(unlistenTranscript);
-
-      // 5. Duration Updates
+      // 4. Duration Updates
       const unlistenDuration = await this.tauriIpc.listen<{ seconds: number } | number>(
         'yap://duration',
         (payload) => {
@@ -731,7 +731,7 @@ export class HudStateMachine {
       );
       this.unlistenFns.push(unlistenDuration);
 
-      // 6. Widget Visibility Events (yap://widget-state & yap://toggle-widget)
+      // 5. Widget Visibility Events (yap://widget-state & yap://toggle-widget)
       const handleWidgetVisibility = (payload: { visible?: boolean } | boolean) => {
         const visible =
           typeof payload === 'boolean'
@@ -752,7 +752,7 @@ export class HudStateMachine {
       );
       this.unlistenFns.push(unlistenToggleWidget);
 
-      // 7. Pipeline State Transitions (yap://pipeline-state)
+      // 6. Pipeline State Transitions (yap://pipeline-state)
       const unlistenPipelineState = await this.tauriIpc.listen<{
         state: string;
         mode?: DictationMode;
@@ -761,6 +761,8 @@ export class HudStateMachine {
         text?: string;
         message?: string;
         error?: string;
+        handsFree?: boolean;
+        commandMode?: boolean;
       }>('yap://pipeline-state', (payload) => {
         if (!payload || !payload.state) return;
 
@@ -787,10 +789,17 @@ export class HudStateMachine {
               this.transition({
                 type: 'START_RECORDING',
                 targetApp: resolvedTargetApp,
+                handsFree: payload.handsFree,
+                commandMode: payload.commandMode,
               });
               this.startDurationTimer();
-            } else if (payload.mode) {
-              this.notify();
+            } else if (payload.mode || payload.handsFree !== undefined || payload.commandMode !== undefined) {
+              this.currentContext = {
+                ...this.currentContext,
+                isHandsFree: payload.handsFree ?? this.currentContext.isHandsFree,
+                isCommandMode: payload.commandMode ?? this.currentContext.isCommandMode,
+              };
+              this.notifyListeners();
             }
             break;
 
@@ -842,15 +851,17 @@ export class HudStateMachine {
       });
       this.unlistenFns.push(unlistenToggleDictation);
 
-      // 8. Pipeline Transcription Added (yap://transcription-added)
+      // 7. Pipeline Transcription Added (yap://transcription-added)
       const unlistenTranscriptionAdded = await this.tauriIpc.listen<{
         id: string;
         text: string;
         raw_text?: string;
+        rawText?: string;
         duration?: number;
         targetApp?: string;
         target_app?: string;
         mode?: DictationMode;
+        verificationStatus?: string;
         latency?: {
           audioMs?: number;
           sttMs?: number;
@@ -871,9 +882,10 @@ export class HudStateMachine {
           id: payload.id || `hist-${Date.now()}`,
           timestamp: Date.now(),
           targetApp: payload.targetApp || payload.target_app || this.currentContext.targetApp || 'Active Window',
-          rawTranscript: payload.raw_text || payload.text,
+          rawTranscript: payload.rawText || payload.raw_text || payload.text,
           polishedText: payload.text,
           mode: payload.mode || this.currentContext.mode,
+          verificationStatus: payload.verificationStatus,
           latency: {
             audioMs: Math.round(audioMs),
             sttMs: Math.round(sttMs),
@@ -891,7 +903,7 @@ export class HudStateMachine {
           ...this.currentContext,
           history: updatedHistory,
         };
-        this.notify();
+        this.notifyListeners();
       });
       this.unlistenFns.push(unlistenTranscriptionAdded);
 
@@ -1002,56 +1014,57 @@ export class HudStateMachine {
       });
       this.unlistenFns.push(unlistenModelStatus);
 
-      // Query initial engine status to sync widget visibility
-      try {
-        const engineStatus = await this.tauriIpc.getEngineStatus();
-        if (engineStatus && typeof engineStatus.widget_visible === 'boolean') {
-          this.transition({ type: 'SET_WIDGET_VISIBLE', visible: engineStatus.widget_visible });
-        }
-      } catch {
-        // Fallback
+      // 10. Hydrate persisted engine, model, history, settings, and dictionary state concurrently
+      const [engineRes, , historyRes, settingsRes, dictRes] = await Promise.allSettled([
+        this.tauriIpc.getEngineStatus(),
+        this.checkModelStatus(),
+        this.tauriIpc.getHistory(),
+        this.tauriIpc.getSettings(),
+        this.tauriIpc.getDictionary(),
+      ]);
+
+      if (
+        engineRes.status === 'fulfilled' &&
+        engineRes.value &&
+        typeof engineRes.value.widget_visible === 'boolean'
+      ) {
+        this.transition({ type: 'SET_WIDGET_VISIBLE', visible: engineRes.value.widget_visible });
       }
 
-      // Query initial model status
-      await this.checkModelStatus().catch(() => {});
-
-      // 10. Load persisted history from disk
-      try {
-        const diskHistory = await this.tauriIpc.getHistory();
-        if (Array.isArray(diskHistory) && diskHistory.length > 0) {
-          this.transition({ type: 'SET_HISTORY', history: diskHistory });
-        }
-      } catch (err) {
-        console.warn('[HUD State Machine] Failed to load history from disk:', err);
+      if (
+        historyRes.status === 'fulfilled' &&
+        Array.isArray(historyRes.value) &&
+        historyRes.value.length > 0
+      ) {
+        this.transition({ type: 'SET_HISTORY', history: historyRes.value });
+      } else if (historyRes.status === 'rejected') {
+        console.warn('[HUD State Machine] Failed to load history from disk:', historyRes.reason);
       }
 
-      // 11. Load persisted settings from disk
-      try {
-        const diskSettings = await this.tauriIpc.getSettings();
-        if (diskSettings) {
-          defaultAudioChimeService.setEnabled(diskSettings.soundEffects);
-          this.currentContext = {
-            ...this.currentContext,
-            mode: diskSettings.dictationMode || this.currentContext.mode,
-            settings: { ...this.currentContext.settings, ...diskSettings },
-          };
-          if (diskSettings.dictationMode) {
-            this.tauriIpc.setDictationMode(diskSettings.dictationMode).catch(() => {});
-          }
-          this.notify();
+      if (settingsRes.status === 'fulfilled' && settingsRes.value) {
+        const diskSettings = settingsRes.value;
+        defaultAudioChimeService.setEnabled(diskSettings.soundEffects);
+        this.currentContext = {
+          ...this.currentContext,
+          mode: diskSettings.dictationMode || this.currentContext.mode,
+          settings: { ...this.currentContext.settings, ...diskSettings },
+        };
+        if (diskSettings.dictationMode) {
+          this.tauriIpc.setDictationMode(diskSettings.dictationMode).catch(() => {});
         }
-      } catch (err) {
-        console.warn('[HUD State Machine] Failed to load settings from disk:', err);
+        this.notifyListeners();
+      } else if (settingsRes.status === 'rejected') {
+        console.warn('[HUD State Machine] Failed to load settings from disk:', settingsRes.reason);
       }
 
-      // 12. Load persisted dictionary from disk
-      try {
-        const diskDict = await this.tauriIpc.getDictionary();
-        if (Array.isArray(diskDict) && diskDict.length > 0) {
-          this.transition({ type: 'SET_DICTIONARY', dictionary: diskDict });
-        }
-      } catch (err) {
-        console.warn('[HUD State Machine] Failed to load dictionary from disk:', err);
+      if (
+        dictRes.status === 'fulfilled' &&
+        Array.isArray(dictRes.value) &&
+        dictRes.value.length > 0
+      ) {
+        this.transition({ type: 'SET_DICTIONARY', dictionary: dictRes.value });
+      } else if (dictRes.status === 'rejected') {
+        console.warn('[HUD State Machine] Failed to load dictionary from disk:', dictRes.reason);
       }
 
       this.isTauriConnected = true;
@@ -1558,6 +1571,22 @@ export class HudStateMachine {
   }
 
   /**
+   * Toggles `hasRevertedAi` flag on a history entry so raw STT vs polished output can be compared.
+   */
+  public async toggleRevertAiHistory(id: string): Promise<boolean> {
+    const reverted = await this.tauriIpc.toggleRevertAiHistoryItem(id);
+    this.transition({ type: 'TOGGLE_REVERT_AI_HISTORY', id });
+    return reverted;
+  }
+
+  /**
+   * Enumerates available audio input capture devices from the native backend.
+   */
+  public async getAudioDevices(): Promise<string[]> {
+    return this.tauriIpc.getAudioDevices();
+  }
+
+  /**
    * Saves or updates a custom vocabulary word or snippet expansion on local disk.
    */
   public async saveDictionaryWord(word: string, replacement: string): Promise<void> {
@@ -1652,6 +1681,7 @@ export class HudStateMachine {
    */
   public cleanup(): void {
     this.cancelLiveVoice();
+    this.clearResetTimer();
     if (this.mockIntervalId) {
       clearInterval(this.mockIntervalId);
       this.mockIntervalId = null;
@@ -1675,7 +1705,7 @@ export class HudStateMachine {
     return this.isTauriConnected;
   }
 
-  private notify(): void {
+  private notifyListeners(): void {
     const ctx = this.getContext();
     this.listeners.forEach((l) => l(ctx));
   }

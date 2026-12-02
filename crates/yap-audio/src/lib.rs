@@ -14,15 +14,110 @@
 //!   and permutation instructions (`stereo_to_mono_avx2`), with scalar fallback.
 //! - **Zero Frame-Loss Resampler FIFO**: Retains leftover sub-chunk audio frames across resampling iterations.
 
+pub mod vad;
+pub use vad::{VadConfig, VadFrameDecision, VoiceActivityDetector};
+
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
+use std::time::{Duration, Instant};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, Stream, StreamConfig};
 use rtrb::{Consumer, RingBuffer};
 use rubato::{FftFixedInOut, Resampler};
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub const WHISPER_SAMPLE_RATE: u32 = 16000;
+pub const DEFAULT_SAMPLE_RATE: u32 = WHISPER_SAMPLE_RATE;
+pub const DEFAULT_PRE_ROLL_MS: u32 = 350;
+
+/// RAII guard elevating the current thread to Windows MMCSS `"Pro Audio"` real-time priority.
+///
+/// Reverts thread characteristics cleanly on drop via `AvRevertMmThreadCharacteristics`.
+pub struct ProAudioThreadGuard {
+    #[cfg(target_os = "windows")]
+    mmcss_handle: isize,
+}
+
+impl ProAudioThreadGuard {
+    /// Elevates the current thread to `"Pro Audio"` MMCSS priority plus `THREAD_PRIORITY_HIGHEST`.
+    pub fn enable() -> Self {
+        #[cfg(target_os = "windows")]
+        unsafe {
+            use windows::core::w;
+            use windows::Win32::System::Threading::{
+                GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+            };
+
+            #[link(name = "avrt")]
+            extern "system" {
+                fn AvSetMmThreadCharacteristicsW(
+                    task_name: *const u16,
+                    task_index: *mut u32,
+                ) -> isize;
+            }
+
+            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+            let mut task_index = 0u32;
+            let mmcss_handle = AvSetMmThreadCharacteristicsW(w!("Pro Audio").as_ptr(), &mut task_index);
+            Self { mmcss_handle }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            Self {}
+        }
+    }
+
+    /// Returns `true` if Windows MMCSS `"Pro Audio"` registration succeeded.
+    pub fn is_mmcss_active(&self) -> bool {
+        #[cfg(target_os = "windows")]
+        {
+            self.mmcss_handle != 0
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            false
+        }
+    }
+}
+
+impl Drop for ProAudioThreadGuard {
+    fn drop(&mut self) {
+        #[cfg(target_os = "windows")]
+        if self.mmcss_handle != 0 {
+            #[link(name = "avrt")]
+            extern "system" {
+                fn AvRevertMmThreadCharacteristics(avrt_handle: isize) -> i32;
+            }
+            unsafe {
+                let _ = AvRevertMmThreadCharacteristics(self.mmcss_handle);
+            }
+        }
+    }
+}
+
+/// Enumerates active OS audio input capture device names (default device listed first if available).
+pub fn enumerate_input_devices() -> Vec<String> {
+    let host = cpal::default_host();
+    let default_name = host
+        .default_input_device()
+        .and_then(|d| d.name().ok());
+
+    let mut names = Vec::new();
+    if let Some(ref def) = default_name {
+        names.push(def.clone());
+    }
+    if let Ok(devices) = host.input_devices() {
+        for dev in devices {
+            if let Ok(name) = dev.name() {
+                if !names.iter().any(|existing| existing == &name) {
+                    names.push(name);
+                }
+            }
+        }
+    }
+    names
+}
 
 #[derive(Error, Debug)]
 pub enum AudioError {
@@ -144,9 +239,298 @@ pub fn stereo_to_mono_append(interleaved: &[f32], output: &mut Vec<f32>) {
     stereo_to_mono(interleaved, &mut output[start_len..]);
 }
 
+/// Real-time audio metering metrics calculated from audio samples.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AudioLevel {
+    /// Normalized RMS amplitude (0.0 to 1.0).
+    pub rms: f32,
+    /// Peak amplitude (0.0 to 1.0).
+    pub peak: f32,
+    /// 8-band spectral frequency energy distribution (normalized 0.0 to 1.0).
+    pub frequency_bands: Vec<f32>,
+}
+
+const BAND_FREQUENCIES: [[f32; 4]; 8] = [
+    [80.0, 130.0, 190.0, 250.0],
+    [250.0, 320.0, 400.0, 500.0],
+    [500.0, 650.0, 800.0, 1000.0],
+    [1000.0, 1300.0, 1600.0, 2000.0],
+    [2000.0, 2400.0, 2800.0, 3200.0],
+    [3200.0, 3600.0, 4000.0, 4500.0],
+    [4500.0, 5000.0, 5500.0, 6000.0],
+    [6000.0, 6600.0, 7300.0, 8000.0],
+];
+
+static BAND_GOERTZEL_COEFFS: LazyLock<[[f32; 4]; 8]> = LazyLock::new(|| {
+    BAND_FREQUENCIES.map(|band| {
+        band.map(|freq| 2.0 * (2.0 * std::f32::consts::PI * freq / 16000.0).cos())
+    })
+});
+
+/// Calculates RMS, peak, and true 8-band spectral energy distribution from 16 kHz mono PCM samples.
+pub fn calculate_audio_level(samples: &[f32]) -> AudioLevel {
+    if samples.is_empty() {
+        return AudioLevel {
+            rms: 0.0,
+            peak: 0.0,
+            frequency_bands: vec![0.04; 8],
+        };
+    }
+
+    let mut sum_sq = 0.0f32;
+    let mut peak = 0.0f32;
+    for &s in samples {
+        let abs_val = s.abs();
+        if abs_val > peak {
+            peak = abs_val;
+        }
+        sum_sq += s * s;
+    }
+
+    let rms = (sum_sq / samples.len() as f32).sqrt().min(1.0);
+    let peak = peak.min(1.0);
+    if peak < 1e-5 {
+        return AudioLevel {
+            rms: 0.0,
+            peak: 0.0,
+            frequency_bands: vec![0.04; 8],
+        };
+    }
+
+    let n = samples.len();
+    let n_f32 = n as f32;
+    let two_pi_over_n = 2.0 * std::f32::consts::PI / n_f32;
+    let mut stack_buf = [0.0f32; 512];
+    let mut heap_buf = Vec::new();
+    let windowed: &mut [f32] = if n <= 512 {
+        &mut stack_buf[..n]
+    } else {
+        heap_buf.resize(n, 0.0);
+        &mut heap_buf
+    };
+
+    for (i, (&sample, out)) in samples.iter().zip(windowed.iter_mut()).enumerate() {
+        let window = 0.5 * (1.0 - (two_pi_over_n * i as f32).cos());
+        *out = sample * window;
+    }
+
+    let mag_norm = n_f32 * 0.5;
+    let mut frequency_bands = vec![0.04f32; 8];
+    for (band_idx, coeffs) in BAND_GOERTZEL_COEFFS.iter().enumerate() {
+        let mut max_band_mag = 0.0f32;
+        for &coeff in coeffs {
+            let mut s_prev = 0.0f32;
+            let mut s_prev2 = 0.0f32;
+            for &sample_w in windowed.iter() {
+                let s = sample_w + coeff * s_prev - s_prev2;
+                s_prev2 = s_prev;
+                s_prev = s;
+            }
+            let power = (s_prev * s_prev + s_prev2 * s_prev2 - coeff * s_prev * s_prev2).max(0.0);
+            let mag = power.sqrt() / mag_norm;
+            if mag > max_band_mag {
+                max_band_mag = mag;
+            }
+        }
+        let perceptual_weight = 1.0 + (band_idx as f32 * 0.12);
+        let compressed = (max_band_mag * perceptual_weight * 8.5).powf(0.58);
+        frequency_bands[band_idx] = compressed.clamp(0.04, 1.0);
+    }
+
+    AudioLevel {
+        rms,
+        peak,
+        frequency_bands,
+    }
+}
+
+/// Contiguous power-of-two circular pre-roll buffer storing mono audio samples with zero steady-state allocation.
+#[derive(Debug, Clone)]
+pub struct ZeroAllocPreRollBuffer {
+    pub capacity_samples: usize,
+    mask: usize,
+    buffer: Box<[f32]>,
+    write_pos: usize,
+    len: usize,
+}
+
+/// Backwards-compatible alias for [`ZeroAllocPreRollBuffer`].
+pub type AudioPreRollBuffer = ZeroAllocPreRollBuffer;
+
+impl ZeroAllocPreRollBuffer {
+    /// Creates a pre-roll buffer sized for `pre_roll_ms` milliseconds at `sample_rate` Hz.
+    pub fn new(pre_roll_ms: u32, sample_rate: u32) -> Self {
+        let capacity_samples = ((sample_rate as f64 * (pre_roll_ms as f64 / 1000.0)).round()) as usize;
+        Self::with_capacity_samples(capacity_samples)
+    }
+
+    /// Creates a pre-roll buffer with exact logical capacity in samples.
+    pub fn with_capacity_samples(capacity_samples: usize) -> Self {
+        let target_cap = capacity_samples.max(1);
+        let raw_cap = target_cap.next_power_of_two();
+        Self {
+            capacity_samples,
+            mask: raw_cap - 1,
+            buffer: vec![0.0f32; raw_cap].into_boxed_slice(),
+            write_pos: 0,
+            len: 0,
+        }
+    }
+
+    /// Pushes incoming samples into the circular buffer without allocating.
+    pub fn push_samples(&mut self, mut samples: &[f32]) {
+        if samples.is_empty() {
+            return;
+        }
+        if samples.len() > self.capacity_samples {
+            samples = &samples[samples.len() - self.capacity_samples..];
+        }
+        let raw_cap = self.buffer.len();
+        let start_pos = self.write_pos & self.mask;
+        let samples_len = samples.len();
+        let end_pos = start_pos + samples_len;
+        if end_pos <= raw_cap {
+            self.buffer[start_pos..end_pos].copy_from_slice(samples);
+        } else {
+            let first_part = raw_cap - start_pos;
+            self.buffer[start_pos..raw_cap].copy_from_slice(&samples[..first_part]);
+            self.buffer[..samples_len - first_part].copy_from_slice(&samples[first_part..]);
+        }
+        self.write_pos = (start_pos + samples_len) & self.mask;
+        self.len = (self.len + samples_len).min(self.capacity_samples);
+    }
+
+    /// Appends stored pre-roll samples chronologically into `target`.
+    pub fn extract_into(&self, target: &mut Vec<f32>) {
+        if self.len == 0 {
+            return;
+        }
+        let raw_cap = self.buffer.len();
+        let start_idx = (self.write_pos + raw_cap - (self.len & self.mask)) & self.mask;
+        let end_idx = start_idx + self.len;
+        if end_idx <= raw_cap {
+            target.extend_from_slice(&self.buffer[start_idx..end_idx]);
+        } else {
+            let first_len = raw_cap - start_idx;
+            target.extend_from_slice(&self.buffer[start_idx..raw_cap]);
+            target.extend_from_slice(&self.buffer[..self.len - first_len]);
+        }
+    }
+
+    /// Extracts stored pre-roll samples chronologically as a `Vec<f32>`.
+    pub fn extract(&self) -> Vec<f32> {
+        let mut out = Vec::with_capacity(self.len);
+        self.extract_into(&mut out);
+        out
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    pub fn clear(&mut self) {
+        self.write_pos = 0;
+        self.len = 0;
+    }
+}
+
+/// Finalized audio capture buffer combining pre-roll and active recording samples.
+#[derive(Debug, Clone)]
+pub struct FinalizedAudioBuffer {
+    pub pre_roll_samples: usize,
+    pub active_samples: usize,
+    pub total_samples: usize,
+    pub duration: Duration,
+    pub sample_rate: u32,
+    pub samples: Vec<f32>,
+    pub finalized_at: Instant,
+}
+
+/// Manages recording session lifecycle with a continuous pre-roll buffer.
+pub struct AudioSessionRecorder {
+    sample_rate: u32,
+    pre_roll: AudioPreRollBuffer,
+    active_buffer: Vec<f32>,
+    is_recording: bool,
+    recording_started_at: Option<Instant>,
+}
+
+impl AudioSessionRecorder {
+    pub fn new(pre_roll_ms: u32, sample_rate: u32) -> Self {
+        Self {
+            sample_rate,
+            pre_roll: AudioPreRollBuffer::new(pre_roll_ms, sample_rate),
+            active_buffer: Vec::with_capacity(sample_rate as usize * 10),
+            is_recording: false,
+            recording_started_at: None,
+        }
+    }
+
+    pub fn feed_ambient(&mut self, samples: &[f32]) {
+        if !self.is_recording {
+            self.pre_roll.push_samples(samples);
+        } else {
+            self.active_buffer.extend_from_slice(samples);
+        }
+    }
+
+    pub fn start_recording(&mut self) {
+        self.is_recording = true;
+        self.active_buffer.clear();
+        self.recording_started_at = Some(Instant::now());
+    }
+
+    pub fn append_recording(&mut self, samples: &[f32]) {
+        if self.is_recording {
+            self.active_buffer.extend_from_slice(samples);
+        }
+    }
+
+    pub fn stop_and_finalize(&mut self) -> FinalizedAudioBuffer {
+        let finalized_at = Instant::now();
+        self.is_recording = false;
+
+        let pre_roll_len = self.pre_roll.len();
+        let active_len = self.active_buffer.len();
+        let total_samples = pre_roll_len + active_len;
+
+        let mut samples = Vec::with_capacity(total_samples);
+        self.pre_roll.extract_into(&mut samples);
+        samples.extend_from_slice(&self.active_buffer);
+
+        let duration_secs = total_samples as f64 / self.sample_rate as f64;
+        FinalizedAudioBuffer {
+            pre_roll_samples: pre_roll_len,
+            active_samples: active_len,
+            total_samples,
+            duration: Duration::from_secs_f64(duration_secs),
+            sample_rate: self.sample_rate,
+            samples,
+            finalized_at,
+        }
+    }
+
+    pub fn is_recording(&self) -> bool {
+        self.is_recording
+    }
+
+    pub fn active_duration(&self) -> Duration {
+        self.recording_started_at
+            .map(|t| t.elapsed())
+            .unwrap_or(Duration::ZERO)
+    }
+}
+
 /// Real-time audio capture engine built on top of WASAPI.
 pub struct AudioCaptureEngine {
     device: cpal::Device,
+    device_name: String,
     config: StreamConfig,
     sample_format: SampleFormat,
     active_stream: Option<Stream>,
@@ -154,9 +538,15 @@ pub struct AudioCaptureEngine {
 }
 
 impl AudioCaptureEngine {
-    /// Initializes the audio capture device (Microphone or WASAPI Loopback).
+    /// Initializes the default audio capture device (Microphone or WASAPI Loopback).
     /// Configures 10ms low-latency fixed buffer size (480 frames at 48kHz).
     pub fn new(loopback: bool) -> Result<Self, AudioError> {
+        Self::new_with_device(loopback, None)
+    }
+
+    /// Initializes an audio capture engine targeting a named input device (case-insensitive substring),
+    /// gracefully falling back to the OS default microphone if omitted or unavailable.
+    pub fn new_with_device(loopback: bool, device_name: Option<&str>) -> Result<Self, AudioError> {
         let host = cpal::default_host();
 
         let (device, default_config) = if loopback {
@@ -166,13 +556,32 @@ impl AudioCaptureEngine {
             let cfg = dev.default_output_config()?;
             (dev, cfg)
         } else {
-            let dev = host
-                .default_input_device()
-                .ok_or_else(|| AudioError::DeviceNotFound("No default input microphone".into()))?;
+            let requested = device_name
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && !s.starts_with("Default Mic"));
+            let matched = requested.and_then(|wanted| {
+                let wanted_lower = wanted.to_lowercase();
+                host.input_devices().ok().and_then(|mut list| {
+                    list.find(|d| {
+                        d.name().ok().is_some_and(|n| {
+                            n.eq_ignore_ascii_case(wanted)
+                                || n.to_lowercase().contains(&wanted_lower)
+                        })
+                    })
+                })
+            });
+
+            let dev = match matched {
+                Some(d) => d,
+                None => host
+                    .default_input_device()
+                    .ok_or_else(|| AudioError::DeviceNotFound("No default input microphone".into()))?,
+            };
             let cfg = dev.default_input_config()?;
             (dev, cfg)
         };
 
+        let resolved_name = device.name().unwrap_or_else(|_| "Default Microphone".to_string());
         let sample_format = default_config.sample_format();
         let mut config: StreamConfig = default_config.into();
         // Configure 10ms low-latency fixed buffer size (480 frames at 48kHz)
@@ -180,11 +589,17 @@ impl AudioCaptureEngine {
 
         Ok(Self {
             device,
+            device_name: resolved_name,
             config,
             sample_format,
             active_stream: None,
             overflow_count: Arc::new(AtomicU64::new(0)),
         })
+    }
+
+    /// Returns the resolved OS audio device name.
+    pub fn device_name(&self) -> &str {
+        &self.device_name
     }
 
     /// Starts audio capture, returning an SPSC consumer for background processing.
@@ -578,5 +993,28 @@ mod tests {
         assert_eq!(i24_bytes_to_f32([0, 0, 0]), 0.0);
         assert!((i24_bytes_to_f32([0xFF, 0xFF, 0x7F]) - 1.0).abs() < 1e-6); // 0x7FFFFF = 8388607
         assert_eq!(i24_bytes_to_f32([0x00, 0x00, 0x80]), -1.0); // 0x800000 = -8388608
+    }
+
+    #[test]
+    fn test_zero_alloc_pre_roll_and_session_recorder() {
+        let mut recorder = AudioSessionRecorder::new(350, DEFAULT_SAMPLE_RATE);
+        recorder.feed_ambient(&vec![0.1f32; 5600]);
+        recorder.start_recording();
+        recorder.append_recording(&vec![0.25f32; 16000]);
+        let finalized = recorder.stop_and_finalize();
+        assert_eq!(finalized.pre_roll_samples, 5600);
+        assert_eq!(finalized.active_samples, 16000);
+        assert_eq!(finalized.total_samples, 21600);
+    }
+
+    #[test]
+    fn test_pro_audio_guard_and_device_enumeration() {
+        let guard = ProAudioThreadGuard::enable();
+        let _active = guard.is_mmcss_active();
+        drop(guard);
+
+        let devices = enumerate_input_devices();
+        // On headless CI there may be 0 devices, on desktop >= 0 without panicking
+        let _ = devices.len();
     }
 }

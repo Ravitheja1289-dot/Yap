@@ -6,12 +6,17 @@
  * and ITauriIpc, along with core state machine transitions and text normalization.
  */
 
-import { AudioEnergy } from '../core/entities/dictation';
+import { AudioEnergy, EngineStatus } from '../core/entities/dictation';
 import { ModelInfo } from '../core/entities/models';
-import { TranscriptionHistoryItem, YapSettings, DictionaryItem } from '../core/entities/transcription';
+import {
+  TranscriptionHistoryItem,
+  YapSettings,
+  DictionaryItem,
+  NoteItem,
+} from '../core/entities/transcription';
 import { IAudioEngine, AudioFrameCallback } from '../core/ports/IAudioEngine';
 import { ISpeechRecognizer, SpeechRecognizerCallbacks } from '../core/ports/ISpeechRecognizer';
-import { ITauriIpc, IpcUnlistenFn } from '../core/ports/ITauriIpc';
+import { ITauriIpc, IpcUnlistenFn, CommandTransformResult } from '../core/ports/ITauriIpc';
 import { HudStateMachine } from './hudStateMachine';
 
 class MockAudioEngine implements IAudioEngine {
@@ -144,13 +149,21 @@ class MockTauriIpc implements ITauriIpc {
   async deleteModel(): Promise<void> {}
   async setActiveModel(): Promise<void> {}
 
-  async getEngineStatus(): Promise<{ widget_visible?: boolean } | null> {
-    return { widget_visible: this.widgetVisible };
+  async getEngineStatus(): Promise<EngineStatus | null> {
+    return {
+      status: 'ready',
+      model_connected: true,
+      is_paused: false,
+      hook_active: true,
+      audio_device_active: true,
+      widget_visible: this.widgetVisible,
+    };
   }
 
   public mockHistory: TranscriptionHistoryItem[] = [];
   public mockDictionary: DictionaryItem[] = [];
   public mockSettings: YapSettings | null = null;
+  public mockNotes: NoteItem[] = [];
 
   async getHistory(): Promise<TranscriptionHistoryItem[]> {
     return [...this.mockHistory];
@@ -174,6 +187,22 @@ class MockTauriIpc implements ITauriIpc {
       return item;
     });
     return starred;
+  }
+
+  async toggleRevertAiHistoryItem(id: string): Promise<boolean> {
+    let reverted = false;
+    this.mockHistory = this.mockHistory.map((item) => {
+      if (item.id === id) {
+        reverted = !item.hasRevertedAi;
+        return { ...item, hasRevertedAi: reverted };
+      }
+      return item;
+    });
+    return reverted;
+  }
+
+  async getAudioDevices(): Promise<string[]> {
+    return ['Default Mic (System Default)'];
   }
 
   async clearHistory(): Promise<void> {
@@ -203,6 +232,23 @@ class MockTauriIpc implements ITauriIpc {
 
   async saveSettings(settings: YapSettings): Promise<void> {
     this.mockSettings = settings;
+  }
+
+  async getNotes(): Promise<NoteItem[]> {
+    return [...this.mockNotes];
+  }
+
+  async saveNote(note: NoteItem): Promise<NoteItem> {
+    this.mockNotes = [note, ...this.mockNotes.filter((n) => n.id !== note.id)];
+    return note;
+  }
+
+  async deleteNote(id: string): Promise<void> {
+    this.mockNotes = this.mockNotes.filter((n) => n.id !== id);
+  }
+
+  async runCommandTransform(text: string, instruction: string): Promise<CommandTransformResult> {
+    return { output: text || instruction, usedLocalSlm: false, kind: 'Polish' };
   }
 
   async listen<T>(_channel: string, _handler: (payload: T) => void): Promise<IpcUnlistenFn> {

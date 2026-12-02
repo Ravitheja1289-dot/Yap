@@ -478,3 +478,26 @@ pub fn update_settings(
     state: tauri::State<'_, Arc<AppState>>
 ) -> Result<(), String>;
 ```
+
+---
+
+## 11. Local-First Wispr-Parity Architecture (Updated Subsystem Topology)
+
+All subsystems in the workspace execute **100% locally on-device** with consolidated crate boundaries (`Cargo.toml` workspace includes `crates/yap-core`, which re-exports `yap-audio`, `yap-hotkey`, `yap-context`, and `yap-injector` alongside `yap-core::stt`, `yap-core::normalizer`, and `yap-core::pipeline`):
+
+1. **Always-Warm MMCSS Audio Pre-Roll (`yap-audio` + `DictationCoordinator`)**:
+   - The `yap-audio-preroll` worker elevates priority via `ProAudioThreadGuard::enable()` (`avrt.dll` `AvSetMmThreadCharacteristicsW("Pro Audio")` + `THREAD_PRIORITY_HIGHEST`) and supports dynamic device selection via `enumerate_input_devices()` and `AudioCaptureEngine::new_with_device`.
+   - `ZeroAllocPreRollBuffer` retains `350 ms` (`5,600` samples at `16 kHz`) ahead of hotkey triggers so early syllables are never clipped.
+   - Dual-feature `VoiceActivityDetector` (`crates/yap-audio/src/vad.rs`) combines adaptive noise-floor RMS gating, Goertzel speech-band spectral ratio (`300–3400 Hz`), ZCR click rejection, and `trim_silence` before Whisper inference.
+2. **Configurable Low-Latency Hotkey State Machine (`yap-hotkey`)**:
+   - `HotkeyMode::HybridHoldOrDoubleTap` supports Push-to-Talk (`>= 250ms` hold), double-tap Hands-Free lock (`SessionAction::LockHandsFree`), and rapid triple-tap cancellation (`CancelRecording`), alongside `HotkeyMode::ChordWithVariants` (e.g., `Ctrl + Win` with Start Menu suppression inside `low_level_keyboard_proc`), `SessionAction::StartCommandMode` (`Ctrl + Shift + Space`), stale-key sweeping (`sweep_stale_keys`), `EventQueue::dropped_events_count()`, and live `GlobalHookManager::update_mode()`.
+3. **Concurrent UIA Caret Inspection & Verified Injection (`yap-context`, `yap-injector`)**:
+   - `ActiveWindowDetector::extract_caret_context_async()` inspects `preceding_text`, `after_text`, `selected_text`, `has_selection`, `is_password`, `is_editable` (`UIA_IsEnabledPropertyId` + `UIA_ValuePatternId::CurrentIsReadOnly`), and `focused_element_hash` while recording is underway.
+   - Expanded `SENSITIVE_PROCESS_DENYLIST` covers password managers (`1password.exe`, `bitwarden.exe`, `keepass.exe`, `credentialuibroker.exe`, `dashlane.exe`, `lastpass.exe`, `roboform.exe`, `keeper.exe`, `enpass.exe`, `nordpass.exe`, `protonpass.exe`, `authy.exe`).
+   - `TextInjector::inject_with_report()` performs boundary adaptation (`match_casing_and_spacing`), chunked terminal pasting (`split_terminal_chunks`), overwrite detection (`ClipboardGuard::was_overwritten()`), bounded `verify_insertion_via_uia()` returning `VerificationStatus`, and trailing `VK_RETURN` execution (`send_enter_key`) for spoken `"press enter"`.
+4. **Tier 1/2 Post-Processing, Command Mode & Edit Auto-Learning (`yap-postprocess`)**:
+   - `dictionary.rs` compiles `RegexSet` longest-first Unicode-boundary automata with contraction guards (`'t`/`’t`), template tokens (`{date}`, `{time}`, `{clipboard}`, `{app}`, `{selected}`), and punctuation-stripped snippet matching.
+   - `LocalCommandEngine` runs deterministic offline transforms (`Polish`, `Shorten`, `Bulletize`, `Formalize`, `CodeComment`, `FixGrammar`) with optional strictly-loopback (`127.0.0.1` / `localhost`) SLM calls validated via `resolve_loopback_addr`.
+   - `edit_learner.rs` inspects bounded post-paste focused text snapshots (`ActiveWindowDetector::read_focused_text_snapshot`) via Levenshtein word alignment (`extract_auto_learn_candidates`) and persists up to 4 high-signal terms per edit as `"USER_EDITS"` dictionary items.
+5. **SQLite WAL Persistence (`src-tauri/src/storage_manager.rs`)**:
+   - Stores `history`, `dictionary`, `settings`, `notes`, and `metadata` in `%LOCALAPPDATA%\Yap\yap.sqlite` (`PRAGMA journal_mode = WAL`, `PRAGMA auto_vacuum = INCREMENTAL`), automatically migrating legacy `.json` files to `.json.migrated` on first boot.

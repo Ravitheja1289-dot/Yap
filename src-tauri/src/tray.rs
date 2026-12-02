@@ -30,6 +30,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .build()?;
 
     let pause_hotkeys = MenuItemBuilder::with_id("pause_hotkeys", "Pause Hotkeys").build(app)?;
+    let pause_hotkeys_item = pause_hotkeys.clone();
     let quit = MenuItemBuilder::with_id("quit", "Quit Yap").build(app)?;
 
     let menu = MenuBuilder::new(app)
@@ -46,7 +47,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .tooltip("Yap Voice Dictation")
-        .on_menu_event(|app, event| {
+        .on_menu_event(move |app, event| {
             match event.id().as_ref() {
                 "toggle_hud" => {
                     let _ = crate::commands::window::toggle_widget(app.clone());
@@ -68,9 +69,29 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 }
                 "pause_hotkeys" => {
                     // Toggle hotkey coordinator state
-                    let coordinator = app.state::<crate::DictationCoordinator>();
-                    let is_paused = coordinator.is_paused();
-                    coordinator.set_paused(!is_paused);
+                    if let Some(coordinator) = app.try_state::<crate::DictationCoordinator>() {
+                        let next_paused = !coordinator.is_paused();
+                        coordinator.set_paused(next_paused);
+                        let _ = pause_hotkeys_item.set_text(if next_paused {
+                            "Resume Hotkeys"
+                        } else {
+                            "Pause Hotkeys"
+                        });
+                        let _ = app.emit(
+                            "yap://engine-status",
+                            serde_json::json!({
+                                "isPaused": next_paused,
+                                "is_paused": next_paused,
+                                "status": if next_paused {
+                                    "paused"
+                                } else if coordinator.is_model_loaded() {
+                                    "ready"
+                                } else {
+                                    "no_model"
+                                },
+                            }),
+                        );
+                    }
                 }
                 "quit" => {
                     app.exit(0);

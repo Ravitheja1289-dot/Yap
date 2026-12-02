@@ -9,7 +9,7 @@ import { SettingsModal } from './SettingsModal';
 import { YapHubWindow } from '../hub/YapHubWindow';
 import { StudioErrorBoundary } from '../common/StudioErrorBoundary';
 import { HudContext, HudStateMachine, isTauriEnvironment } from '../../state/hudStateMachine';
-import { Layers, Command, ArrowDownToLine, X } from 'lucide-react';
+import { ArrowDownToLine, X } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
@@ -18,7 +18,7 @@ interface UpdateInfo {
   body?: string;
 }
 
-interface YapStudioProps {
+export interface YapStudioProps {
   context: HudContext;
   stateMachine: HudStateMachine;
   onToggleDevWindow?: () => void;
@@ -28,17 +28,20 @@ interface YapStudioProps {
   onToggleTheme?: (newTheme: 'dark' | 'light') => void;
 }
 
+const extractHotkeyName = (hotkey?: string): string => {
+  if (!hotkey) return 'Caps Lock';
+  const cleaned = hotkey.replace(/\s*\(.*?\)\s*/g, '').trim();
+  return cleaned || 'Caps Lock';
+};
+
 /**
- * YapStudio - Main Desktop Application Dashboard.
+ * YapStudio - Main Desktop Application Workstation.
  *
- * Matching the exact screenshot with 100% precision:
- * - Left Navigation Sidebar (Dictation, Notetaker, Insights, Dictionary, Snippets, Style, Scratchpad)
- * - Top Window Drag Bar with theme toggle, notification bell, window minimize/maximize/close
- * - Greeting: "Hey Ravi, get back into the flow with [Caps Lock]"
- * - Center Column: HeroBanner ("Try Yap in another app") + TranscriptionList ("TODAY")
- * - Right Column: StatsSidebar (Daily Metrics, Your Voice Profile, 100 Words Challenge)
- * - Floating Widget quick toggle & Status HUD summoner
- * - 100% monochrome palette, pure solid flat surfaces, dynamic Dark/Light theme switching
+ * Architecture:
+ * - Left 220px Navigation Rail (`Sidebar` with Signal Mint 4-bar logo & active bar)
+ * - Native Drag Titlebar (`TopWindowBar` with live readiness badge, HUD toggle, theme switcher, window controls)
+ * - Primary Workspace (`HeroBanner` interactive dictation bar, `TranscriptionList` activity feed, `StatsSidebar` memoized telemetry)
+ * - Clean local-first typography in sentence case with Signal Mint (`#2dd4bf` / `#0d9488`) hardware accents.
  */
 export const YapStudio: React.FC<YapStudioProps> = ({
   context,
@@ -63,9 +66,9 @@ export const YapStudio: React.FC<YapStudioProps> = ({
     return propTheme || 'dark';
   });
 
-  const { isWidgetVisible, history, settings, mode } = context;
+  const { isWidgetVisible, history, settings, mode, state, activeModelId } = context;
 
-  // Sync theme with DOM and localStorage
+  // Sync theme with DOM
   useEffect(() => {
     const isDark = theme === 'dark';
     document.documentElement.classList.toggle('dark', isDark);
@@ -77,7 +80,7 @@ export const YapStudio: React.FC<YapStudioProps> = ({
     if (propTheme && propTheme !== theme) {
       setTheme(propTheme);
     }
-  }, [propTheme]);
+  }, [propTheme, theme]);
 
   // Listen for background update notifications & check once on Studio mount
   useEffect(() => {
@@ -130,27 +133,32 @@ export const YapStudio: React.FC<YapStudioProps> = ({
     stateMachine.toggleWidgetWindow(!isWidgetVisible);
   };
 
+  const hotkeyLabel = extractHotkeyName(settings?.hotkey);
+
   return (
     <div className="w-full h-screen bg-yap-bg text-yap-text font-sans flex overflow-hidden select-none antialiased transition-colors">
-      {/* 1. Left Navigation Sidebar */}
+      {/* 1. Left Precision Navigation Rail */}
       <Sidebar
         theme={theme}
         activeTab={activeTab}
         onTabChange={setActiveTab}
         onOpenSettings={() => setShowSettings(true)}
-        userName="Ravi"
-        isPro={true}
+        onOpenHub={() => setShowHub(true)}
+        activeModelId={activeModelId}
       />
 
       {/* 2. Main Content Right Frame */}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-yap-bg transition-colors">
-        {/* Top Window Bar with Native Controls */}
+        {/* Top Window Bar with Native Controls & Engine Readiness */}
         <TopWindowBar
           theme={theme}
           isDark={theme === 'dark'}
           onToggleTheme={handleToggleTheme}
           isWidgetVisible={isWidgetVisible}
           onToggleWidget={handleToggleWidget}
+          engineState={state}
+          activeMode={mode}
+          hotkey={settings?.hotkey}
         />
 
         {/* Scrollable Main Studio Body */}
@@ -194,71 +202,70 @@ export const YapStudio: React.FC<YapStudioProps> = ({
             </div>
           )}
 
-          {/* Top Greeting & HUD Summon Bar */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2">
-            {/* Greeting Header */}
-            <div className="space-y-1">
-              <h1 className="text-xl sm:text-2xl font-semibold text-yap-text tracking-tight flex items-center flex-wrap gap-2">
-                <span>Hey Ravi, get back into the flow with</span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-yap-card border border-yap-border text-yap-text text-xs font-mono font-medium shadow-sm">
-                  <Command className="w-3 h-3 text-yap-text-dim" />
-                  <span>Caps Lock</span>
-                </span>
-              </h1>
-              <p className="text-xs text-yap-text-muted font-normal">
-                Press and hold to dictate seamlessly into any active window or workspace.
-              </p>
-            </div>
-
-            {/* Quick Actions (Floating Widget Toggle & Dev Mode View) */}
-            <div className="flex items-center gap-2 flex-shrink-0">
-              <button
-                onClick={handleToggleWidget}
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
-                  isWidgetVisible
-                    ? 'bg-yap-badge-bg text-yap-badge-text border-transparent shadow-sm'
-                    : 'bg-yap-card text-yap-text-muted hover:text-yap-text border-yap-border hover:bg-yap-card-hover'
-                }`}
-                title={isWidgetVisible ? 'Hide floating HUD widget' : 'Summon floating HUD widget'}
-              >
-                <Layers className="w-3.5 h-3.5 text-yap-text-dim" />
-                <span>{isWidgetVisible ? 'HUD Pill Visible' : 'Summon HUD Pill'}</span>
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    isWidgetVisible ? 'bg-yap-badge-text' : 'bg-yap-text-dim'
-                  }`}
-                />
-              </button>
+          {/* Workspace Header (shown on primary Dictation view or when dev switcher is visible) */}
+          {(activeTab === 'dictation' || (isDevMode && onToggleDevWindow)) && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              {activeTab === 'dictation' ? (
+                <div className="space-y-1">
+                  <div className="flex items-center flex-wrap gap-2.5">
+                    <h1 className="text-xl sm:text-2xl font-semibold text-yap-text tracking-tight">
+                      Dictation
+                    </h1>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-yap-card border border-yap-border text-[11px] font-medium text-yap-text-muted">
+                      <span
+                        className="w-1.5 h-1.5 rounded-full bg-yap-accent"
+                        aria-hidden="true"
+                      />
+                      <span>Local Workspace · 100% On-Device</span>
+                    </span>
+                  </div>
+                  <p className="text-xs text-yap-text-muted font-normal">
+                    Hold {hotkeyLabel} to dictate anywhere
+                  </p>
+                </div>
+              ) : (
+                <div />
+              )}
 
               {/* Dev Mode Window Switcher */}
               {isDevMode && onToggleDevWindow && (
                 <button
+                  type="button"
                   onClick={onToggleDevWindow}
-                  className="px-2.5 py-1.5 rounded-xl bg-yap-card hover:bg-yap-card-hover border border-yap-border text-[11px] font-mono text-yap-text-muted hover:text-yap-text transition-colors"
+                  className="px-2.5 py-1.5 rounded-xl bg-yap-card hover:bg-yap-card-hover border border-yap-border text-[11px] font-mono text-yap-text-muted hover:text-yap-text transition-colors cursor-pointer self-start sm:self-auto"
                   title="Switch between Studio and Widget view in dev mode"
                 >
                   View: {currentWindow === 'widget' ? 'Widget' : 'Studio'}
                 </button>
               )}
             </div>
-          </div>
+          )}
 
           {/* Conditional Sub-View Rendering */}
           <StudioErrorBoundary fallbackTitle="Studio View Error">
             {activeTab === 'dictation' ? (
-              /* Dictation Main View: Central Column + Right Stats Sidebar */
+              /* Dictation Main View: Interactive Engine Bar + Activity + Telemetry */
               <div className="flex flex-col lg:flex-row gap-6 items-start">
-                {/* Central Column: Hero Banner + Transcription Activity List */}
                 <div className="flex-1 min-w-0 space-y-6 w-full">
-                  <HeroBanner onGetStarted={handleToggleWidget} />
-                  <TranscriptionList history={history} stateMachine={stateMachine} />
+                  <HeroBanner
+                    onGetStarted={handleToggleWidget}
+                    theme={theme}
+                    stateMachine={stateMachine}
+                    context={context}
+                    onOpenHub={() => setShowHub(true)}
+                  />
+                  <TranscriptionList
+                    history={history}
+                    stateMachine={stateMachine}
+                    theme={theme}
+                  />
                 </div>
 
-                {/* Right Column: Stats Sidebar */}
-                <StatsSidebar history={history} />
+                {/* Right Column: Memoized Vocal Telemetry */}
+                <StatsSidebar history={history} currentMode={mode} />
               </div>
             ) : (
-              /* Dedicated Views for Notetaker, Insights, Dictionary, Snippets, Style, Scratchpad */
+              /* Dedicated Sub-Views */
               <StudioSubViews
                 activeTab={activeTab}
                 context={context}

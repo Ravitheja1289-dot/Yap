@@ -2,8 +2,8 @@
  * @file dictation.ts
  * @brief Domain entities and event definitions for ambient voice dictation and HUD visualization.
  *
- * Defines the primary states of the dictation lifecycle, audio energy metrics,
- * transcript streaming chunks, visualizer render modes, and reactive HUD events.
+ * Defines the primary states of the dictation lifecycle, engine telemetry, audio energy metrics,
+ * transcript streaming chunks, and reactive HUD events.
  */
 
 import { ModelInfo, ModelDownloadProgress } from './models';
@@ -25,9 +25,28 @@ export type HudState = DictationState;
 export type { DictationMode } from './transcription';
 
 /**
- * Visualizer display modes supported by the HUD pill and studio.
+ * Native dictation engine status telemetry returned by `get_engine_status`.
  */
-export type VisualizerMode = 'WAVEFORM' | 'BARS' | 'CIRCULAR' | 'MINIMAL';
+export interface EngineStatus {
+  status: 'ready' | 'paused' | 'no_model';
+  stt_status?: string;
+  model_connected: boolean;
+  is_paused: boolean;
+  hook_active: boolean;
+  audio_device_active: boolean;
+  active_mode?: DictationMode | string;
+  widget_visible?: boolean;
+  working_set_mb?: number | null;
+  private_memory_mb?: number | null;
+  hotkey?: string;
+  model?: string;
+  active_model?: string;
+  audio_device?: string;
+  silence_threshold?: number;
+  vad_hangover_ms?: number;
+  auto_paste?: boolean;
+  dropped_key_events?: number;
+}
 
 /**
  * Real-time audio energy snapshot computed from the microphone stream.
@@ -75,13 +94,20 @@ export interface HudContext {
   isDownloadingModel: boolean;
   modelDownloadProgress: ModelDownloadProgress | null;
   modelError?: string;
+  isHandsFree?: boolean;
+  isCommandMode?: boolean;
+  modelConnected: boolean;
+  isPaused: boolean;
+  hookActive: boolean;
+  audioDeviceActive: boolean;
+  memoryUsageMb: number | null;
 }
 
 /**
  * Discrete transition events driving the HUD state machine.
  */
 export type HudEvent =
-  | { type: 'START_RECORDING'; targetApp?: string }
+  | { type: 'START_RECORDING'; targetApp?: string; handsFree?: boolean; commandMode?: boolean }
   | { type: 'AUDIO_FRAME'; rms: number; frequencyBands?: number[] }
   | { type: 'UPDATE_DURATION'; seconds: number }
   | { type: 'PARTIAL_TRANSCRIPTION'; text: string }
@@ -94,6 +120,7 @@ export type HudEvent =
   | { type: 'ADD_HISTORY'; item: TranscriptionHistoryItem }
   | { type: 'DELETE_HISTORY'; id: string }
   | { type: 'TOGGLE_STAR_HISTORY'; id: string }
+  | { type: 'TOGGLE_REVERT_AI_HISTORY'; id: string }
   | { type: 'CLEAR_HISTORY' }
   | { type: 'SET_HISTORY'; history: TranscriptionHistoryItem[] }
   | { type: 'SET_DICTIONARY'; dictionary: DictionaryItem[] }

@@ -558,5 +558,38 @@ export interface HudContext {
   errorMessage?: string;
   rmsAmplitude: number;
   frequencyBands: number[];
+  isHandsFree?: boolean;
+  isCommandMode?: boolean;
 }
 ```
+
+---
+
+## 6. Extended Local-First Tauri Commands, Events & Rust APIs
+
+### 6.1 Additional Tauri Commands (`src-tauri/src/commands/`)
+| Command | Signature | Purpose |
+| :--- | :--- | :--- |
+| `get_audio_devices` | `() -> Result<Vec<String>, String>` | Enumerates live WASAPI input microphones via `yap_audio::enumerate_input_devices()`. |
+| `toggle_revert_ai_history_item` | `(id: String) -> Result<bool, String>` | Toggles `has_reverted_ai` in SQLite (`history` table) for raw vs. polished transcript inspection. |
+| `run_command_transform` | `(text: String, instruction: String) -> Result<Value, String>` | Runs `LocalCommandEngine` offline transforms (plus optional loopback SLM) returning `{ output, usedLocalSlm, kind }`. |
+| `get_notes` | `() -> Result<Vec<NoteItem>, String>` | Retrieves local quick notes from SQLite `notes` table ordered pinned-first. |
+| `save_note` | `(note: NoteItem) -> Result<NoteItem, String>` | Upserts a local Voice Note into SQLite WAL. |
+| `delete_note` | `(id: String) -> Result<(), String>` | Removes a Voice Note by ID from SQLite. |
+
+- `get_engine_status()` now includes `hotkey`, `audio_device`, `silence_threshold`, `auto_paste`, and `dropped_key_events` alongside model status.
+- `save_settings(settings)` persists to SQLite and triggers live updates (`DictationCoordinator::apply_settings`, `window::apply_always_on_top`, `window::apply_launch_on_startup`).
+
+### 6.2 Extended Event Payloads
+- `yap://pipeline-state`: Adds optional `handsFree?: boolean` and `commandMode?: boolean`.
+- `yap://transcription_stream`: Emits intermediate sliding-window Whisper hypotheses (`{ text, isFinal }`) every ~750 ms during recording when `SpeechToTextEngine::transcribe_streaming_preview` produces voiced output.
+- `yap://transcription-added`: Includes `rawText`, `verificationStatus` (`VerifiedBeforeAfter`, `Verified`, `Unverified`, `Skipped`, `SkippedNonEditable`, `Failed`), and populated `latency: { audioMs, sttMs, normalizationMs, injectionMs, totalMs }`.
+
+### 6.3 Extended Workspace Crate Symbols
+- **`yap-audio::vad`**: `VadConfig`, `VadFrameDecision`, `VoiceActivityDetector` (`process_frame`, `has_speech`, `trim_silence`).
+- **`yap-audio`**: `ProAudioThreadGuard::enable()`, `enumerate_input_devices()`, `AudioCaptureEngine::new_with_device(loopback, device_name)`.
+- **`yap-hotkey`**: `HotkeyMode::{HybridHoldOrDoubleTap, ChordWithVariants}` + `from_setting_str()`, `SessionAction::{LockHandsFree, StartCommandMode}`, `GlobalHookManager::update_mode()`, `HotkeyStateMachine::sweep_stale_keys()`, `global_dropped_events_count()`.
+- **`yap-context`**: `WindowContext` / `CaretContext` fields `after_text`, `is_editable`, `focused_element_hash`; `ActiveWindowDetector::read_focused_text_snapshot(max_chars)`.
+- **`yap-injector`**: `VerificationStatus`, `InjectionReport`, `match_casing_and_spacing()`, `split_terminal_chunks()`, `ClipboardGuard::was_overwritten()`, `TextInjector::inject_with_report()`, `TextInjector::verify_insertion_via_uia()`, `TextInjector::send_enter_key()`.
+- **`yap-postprocess`**: `LocalCommandEngine`, `LocalSlmConfig`, `TransformKind`, `CommandExecutionResult`, `detect_voice_command()`, `extract_auto_learn_candidates()`, `compute_word_alignment()`, `YapPostProcessor::process_with_context()`.
+- **`yap-core::stt`**: `TranscriptionResult::{detected_language, trimmed_speech_ms}`, `SpeechToTextEngine::{set_energy_threshold, set_language, set_n_threads, transcribe_streaming_preview}`.

@@ -43,6 +43,7 @@ pub fn get_engine_status(
     app: tauri::AppHandle,
     coordinator: tauri::State<DictationCoordinator>,
     model_manager: tauri::State<ModelManager>,
+    storage: tauri::State<StorageManager>,
 ) -> Result<serde_json::Value, String> {
     let model_connected = coordinator.is_model_loaded();
     let active_id = model_manager.active_model_id();
@@ -55,20 +56,79 @@ pub fn get_engine_status(
         })
         .unwrap_or_else(|| "No Whisper model loaded".to_string());
 
-    let mut payload = build_engine_status_payload(
-        model_connected,
-        &active_model_name,
-        &active_id,
-    );
+    let settings = storage.get_settings();
+    let mut payload = build_engine_status_payload(model_connected, &active_model_name, &active_id);
     let widget_visible = app
         .get_webview_window("widget")
         .and_then(|w| w.is_visible().ok())
         .unwrap_or(false);
     if let Some(obj) = payload.as_object_mut() {
         obj.insert("widget_visible".to_string(), serde_json::json!(widget_visible));
+        obj.insert("hotkey".to_string(), serde_json::json!(settings.hotkey));
+        obj.insert(
+            "audio_device".to_string(),
+            serde_json::json!(settings.audio_device),
+        );
+        obj.insert(
+            "silence_threshold".to_string(),
+            serde_json::json!(settings.silence_threshold),
+        );
+        obj.insert(
+            "auto_paste".to_string(),
+            serde_json::json!(settings.auto_paste),
+        );
+        obj.insert(
+            "dropped_key_events".to_string(),
+            serde_json::json!(yap_hotkey::global_dropped_events_count()),
+        );
     }
 
     Ok(payload)
+}
+
+/// Tauri Command: Lists available WASAPI audio input device names on this machine.
+#[tauri::command]
+pub fn get_audio_devices() -> Result<Vec<String>, String> {
+    Ok(yap_audio::enumerate_input_devices())
+}
+
+/// Tauri Command: Applies a 100% local Command/Transform operation (`LocalCommandEngine`)
+/// to selected text or standalone dictated prompt (deterministic rules + optional loopback SLM only).
+#[tauri::command]
+pub fn run_command_transform(
+    text: String,
+    instruction: String,
+    storage: tauri::State<StorageManager>,
+) -> Result<serde_json::Value, String> {
+    let settings = storage.get_settings();
+    let slm_cfg = settings
+        .local_llm_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|url| yap_postprocess::LocalSlmConfig {
+            host_port: url
+                .trim_start_matches("http://")
+                .trim_start_matches("https://")
+                .trim_end_matches('/')
+                .to_string(),
+            enabled: true,
+            ..Default::default()
+        })
+        .unwrap_or_default();
+
+    let engine = yap_postprocess::LocalCommandEngine::new(slm_cfg);
+    let selected = if text.trim().is_empty() {
+        None
+    } else {
+        Some(text.as_str())
+    };
+    let result = engine.execute(&instruction, selected, yap_postprocess::ContextProfile::General);
+    Ok(serde_json::json!({
+        "output": result.text,
+        "usedLocalSlm": result.used_local_slm,
+        "kind": format!("{:?}", result.kind),
+    }))
 }
 
 /// Tauri Command: Synchronizes the active dictation formatting mode from the UI

@@ -13,8 +13,8 @@ use std::time::Duration;
 use tracing::{error, info, Level};
 use tracing_subscriber::FmtSubscriber;
 use yap_vertical_slice::{
-    BenchmarkReport, HotkeyTrigger, LatencySummary, Tier1Normalizer,
-    TriggerEvent, TriggerSource, VerticalSlicePipeline, DEFAULT_HOTKEY_VK,
+    BenchmarkReport, HotkeyTrigger, LatencySummary, Tier1Normalizer, TriggerEvent, TriggerSource,
+    VerticalSlicePipeline, DEFAULT_HOTKEY_VK, DEFAULT_PRE_ROLL_MS, DEFAULT_SAMPLE_RATE,
 };
 
 fn print_usage() {
@@ -94,7 +94,7 @@ fn run_interactive_mode(args: &[String]) -> Result<(), Box<dyn std::error::Error
     println!("============================================================");
 
     let trigger = HotkeyTrigger::new(vk_code, false)?;
-    let mut pipeline = VerticalSlicePipeline::new(500, 16000);
+    let mut pipeline = VerticalSlicePipeline::new(DEFAULT_PRE_ROLL_MS, DEFAULT_SAMPLE_RATE);
 
     // Demonstration sample sentences cycled during interactive dictation
     let demo_utterances = [
@@ -185,9 +185,12 @@ fn run_benchmark_suite(args: &[String]) -> Result<(), Box<dyn std::error::Error>
         ("len_250", "the system architecture achieves sub sixteen millisecond latency from hotkey trigger to active window insertion period by utilizing lock free ring buffers comma high resolution performance counters comma and deterministic regex normalization comma user speech is instantly formatted period"),
     ];
 
-    let mut pipeline = VerticalSlicePipeline::new(500, 16000);
+    let mut pipeline = VerticalSlicePipeline::new(DEFAULT_PRE_ROLL_MS, DEFAULT_SAMPLE_RATE);
     // Pre-seed ambient buffer
-    pipeline.audio_recorder_mut().feed_ambient(&vec![0.02f32; 8000]);
+    let ambient_samples = (DEFAULT_SAMPLE_RATE as usize * DEFAULT_PRE_ROLL_MS as usize) / 1000;
+    pipeline
+        .audio_recorder_mut()
+        .feed_ambient(&vec![0.02f32; ambient_samples]);
 
     let mut trial_results = Vec::new();
     let mut trial_counter = 0;
@@ -197,7 +200,9 @@ fn run_benchmark_suite(args: &[String]) -> Result<(), Box<dyn std::error::Error>
             trial_counter += 1;
             // Simulate speech samples in buffer
             pipeline.audio_recorder_mut().start_recording();
-            pipeline.audio_recorder_mut().append_recording(&vec![0.05f32; 16000]);
+            pipeline
+                .audio_recorder_mut()
+                .append_recording(&vec![0.05f32; DEFAULT_SAMPLE_RATE as usize]);
 
             let result = pipeline.execute_trial(
                 trial_counter,
@@ -234,7 +239,7 @@ fn run_benchmark_suite(args: &[String]) -> Result<(), Box<dyn std::error::Error>
     let report = BenchmarkReport {
         suite_name: "Yap Vertical Slice Benchmark".to_string(),
         version: "0.1.0".to_string(),
-        target_os: "Windows 11 (x64)".to_string(),
+        target_os: detect_target_os(),
         timestamp: chrono_now_string(),
         total_trials: trial_results.len(),
         overall_injection_summary: overall_injection_summary.clone(),
@@ -279,10 +284,88 @@ fn run_benchmark_suite(args: &[String]) -> Result<(), Box<dyn std::error::Error>
     Ok(())
 }
 
+/// Detects the current OS product, build number (via `ntdll::RtlGetVersion` on Windows),
+/// and target CPU architecture.
+fn detect_target_os() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        #[repr(C)]
+        #[allow(dead_code)]
+        struct OsVersionInfoW {
+            dw_os_version_info_size: u32,
+            dw_major_version: u32,
+            dw_minor_version: u32,
+            dw_build_number: u32,
+            dw_platform_id: u32,
+            sz_csd_version: [u16; 128],
+        }
+
+        #[link(name = "ntdll")]
+        extern "system" {
+            fn RtlGetVersion(lp_version_information: *mut OsVersionInfoW) -> i32;
+        }
+
+        let mut info = OsVersionInfoW {
+            dw_os_version_info_size: std::mem::size_of::<OsVersionInfoW>() as u32,
+            dw_major_version: 0,
+            dw_minor_version: 0,
+            dw_build_number: 0,
+            dw_platform_id: 0,
+            sz_csd_version: [0u16; 128],
+        };
+
+        // SAFETY: `info` is stack-allocated with `dw_os_version_info_size` initialized to its exact byte size.
+        let status = unsafe { RtlGetVersion(&mut info) };
+        if status == 0 && info.dw_major_version > 0 {
+            if info.dw_major_version >= 10 {
+                let product = if info.dw_build_number >= 22000 {
+                    "Windows 11"
+                } else {
+                    "Windows 10"
+                };
+                return format!(
+                    "{} (build {}, {})",
+                    product, info.dw_build_number, std::env::consts::ARCH
+                );
+            }
+            return format!(
+                "Windows {}.{} (build {}, {})",
+                info.dw_major_version,
+                info.dw_minor_version,
+                info.dw_build_number,
+                std::env::consts::ARCH
+            );
+        }
+
+        format!("{} ({})", std::env::consts::OS, std::env::consts::ARCH)
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        format!("{} ({})", std::env::consts::OS, std::env::consts::ARCH)
+    }
+}
+
 fn chrono_now_string() -> String {
     // Standard timestamp string without heavy dependency
     let now = std::time::SystemTime::now();
     let duration = now.duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     let secs = duration.as_secs();
     format!("Unix Epoch: {}s", secs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_detect_target_os_contains_arch() {
+        let os = detect_target_os();
+        assert!(!os.is_empty());
+        assert!(
+            os.contains(std::env::consts::ARCH),
+            "Expected target_os '{os}' to contain architecture '{}'",
+            std::env::consts::ARCH
+        );
+    }
 }

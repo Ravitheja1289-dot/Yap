@@ -48,4 +48,9 @@ export interface IAudioEngine {
    * @returns Unsubscribe function to remove the listener.
    */
   onFrame(callback: AudioFrameCallback): () => void;
+
+  /**
+   * Optional configuration for selecting a specific input device by label.
+   */
+  setDeviceLabel?(label: string): void;
 }

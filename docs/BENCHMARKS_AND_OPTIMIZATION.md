@@ -208,3 +208,30 @@ Yap provides dual-track hardware acceleration for neural speech recognition:
 Legacy voice dictation documentation often incorrectly referenced DirectML for `whisper.cpp`:
 - **DirectML is an ONNX Runtime Execution Provider**, not a native backend in `whisper.cpp`.
 - The native, high-performance GPU backend in `whisper.cpp` is **Vulkan (`GGML_VULKAN`)**, which Yap uses for zero-dependency GPU acceleration across Intel, AMD, and NVIDIA hardware on Windows.
+
+---
+
+## 8. Implemented Hot-Path & Storage Optimizations (Verified Test Suite)
+
+The local pipeline incorporates the following concrete optimizations across Rust and TypeScript subsystems:
+1. **Whisper State Reuse & VAD Silence Trimming (`crates/yap-core/src/stt.rs`, `crates/yap-audio/src/vad.rs`)**:
+   - Reuses a cached `WhisperState` across consecutive `transcribe()` calls and streaming previews to avoid repeated KV-cache/tensor reallocations.
+   - Pre-trims leading and trailing dead air with `VoiceActivityDetector::trim_silence()` using precomputed Goertzel vocal-formant coefficients (`SPEECH_GOERTZEL_COEFFS_16K`), adaptive RMS noise-floor estimation, and ZCR click filtering before running Whisper decoding.
+2. **Always-Warm MMCSS Audio Pre-Roll (`src-tauri/src/dictation_coordinator.rs`)**:
+   - Keeps a continuous `350 ms` `ZeroAllocPreRollBuffer` on a dedicated `ProAudioThreadGuard::enable()` worker so hotkey depression avoids synchronous WASAPI stream-open stalls and never truncates the initial phoneme.
+   - Emits `yap://audio-frame` directly from borrowed slices (`AudioFrameEvent<'a>`) and runs sliding-window `transcribe_streaming_preview()` off-thread (`yap-stt-stream`) guarded by an `AtomicBool` in-flight lock.
+3. **Lock-Free Dictionary Sync, RegexSet Automata & Fast Paths (`crates/yap-postprocess`)**:
+   - Dictionary substitutions compile a single longest-first `RegexSet` with Unicode boundary guards and punctuation-stripped full-utterance snippet lookup.
+   - `DictationCoordinator` syncs dictionary updates lazily using `StorageManager::dictionary_version()` (`AtomicU64` Acquire/Release check), keeping steady-state dictations under an uncontended read lock.
+4. **SQLite WAL Transactional Persistence (`src-tauri/src/storage_manager.rs`)**:
+   - Eliminates $O(N)$ whole-file JSON serialization on every dictation by persisting incremental row upserts to `%LOCALAPPDATA%\Yap\yap.sqlite` in WAL mode with `PRAGMA auto_vacuum = INCREMENTAL`, plus startup `retention_days` pruning and unstarred history cap enforcement (`MAX_UNSTARRED_HISTORY_ITEMS = 2000`) while preserving starred entries.
+5. **Typed Zero-Map Audio IPC & Startup Warmup (`src-tauri/src/dictation_coordinator.rs`)**:
+   - Emits a single stack-serialized `AudioFrameEvent<'a>` on `"yap://audio-frame"` (eliminating duplicate `"yap://audio-level"` events and per-frame `serde_json::json!` heap maps), pre-allocates a 15-second mono sample vector, and warms up `YapPostProcessor` regex automata asynchronously on startup.
+6. **Precomputed Spectral Metering (`crates/yap-audio` / `crates/yap-core`)**:
+   - Caches Goertzel coefficients via `LazyLock` and computes the frame Hann window once outside all 32 frequency passes using stack buffers, eliminating ~12,800 trig calls per 25 ms audio frame.
+7. **Post-Processing Fast Paths (`crates/yap-postprocess`)**:
+   - Case-insensitive ASCII byte/substring gates skip regex evaluation when punctuation/symbol keywords are absent (`punctuation.rs`, `tier1/mod.rs`), lowering Gold Benchmark Tier 1 latency to **`0.251 ms` avg / `0.657 ms` P99** across 35 cases.
+8. **Offline Fonts, Vite Lazy Splitting & Zero-Alloc Canvas (`ui/`)**:
+   - Removed render-blocking remote Google Fonts stylesheets; code-split `YapStudio`, `YapHubWindow`, and `OnboardingWizard` behind `React.lazy()` (`index` entry ~72 kB); added `Float32Array` lookup tables and `document.hidden` gating in `DotMatrixWaveform.tsx`; and memoized feed rows and telemetry via `React.memo` / `useMemo`.
+9. **Verified Automated Test Counts**:
+   - Full workspace test execution (`cargo test --workspace`): `155` Rust unit, integration & benchmark tests passed across `yap_app_lib` (`24`), `yap_audio` (`10`), `yap_context` (`6`), `yap_core` (`14`), `yap_hotkey` (`12`), `yap_injector` (`8`), `yap_postprocess` (`61` unit + `11` benchmark), and `yap_vertical_slice` (`9`), plus `npm --prefix ui run build` (`1605` modules), `npm --prefix ui test`, and `jiti` UI test suites.

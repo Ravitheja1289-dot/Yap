@@ -1,9 +1,9 @@
 /**
  * @file transcription.ts
- * @brief Domain entities for transcription records, history, latency metrics, and user preferences.
+ * @brief Domain entities for transcription records, history, notes, latency metrics, and user preferences.
  *
- * Provides domain models for persisted transcription items, filter tags,
- * latency profiling breakdowns, and application settings.
+ * Provides domain models for persisted transcription items, custom dictionary entries,
+ * quick voice notes, latency profiling breakdowns, and application settings.
  */
 
 /**
@@ -32,8 +32,11 @@ export interface TranscriptionHistoryItem {
   rawTranscript: string;
   polishedText: string;
   mode: DictationMode;
+  durationSeconds?: number;
   latency: LatencyBreakdown;
   starred?: boolean;
+  hasRevertedAi?: boolean;
+  verificationStatus?: string;
 }
 
 /**
@@ -42,9 +45,16 @@ export interface TranscriptionHistoryItem {
 export type TranscriptionItem = TranscriptionHistoryItem;
 
 /**
- * Filter tags for querying transcription history feeds.
+ * Persisted quick voice note entry for Voice Notes inside Studio.
  */
-export type FilterTag = 'ALL' | 'TODAY' | 'CODE' | 'FORMAL' | 'STARRED' | string;
+export interface NoteItem {
+  id: string;
+  title: string;
+  content: string;
+  created_at: number;
+  updated_at: number;
+  is_pinned: boolean;
+}
 
 /**
  * Custom vocabulary or snippet macro expansion entry persisted to local disk.
@@ -54,6 +64,9 @@ export interface DictionaryItem {
   word: string;
   replacement: string;
   is_snippet?: boolean;
+  source?: string;
+  frequencyUsed?: number;
+  lastUsed?: number;
 }
 
 /**
@@ -71,21 +84,27 @@ export interface YapSettings {
   launchOnStartup?: boolean;
   zeroRetention?: boolean;
   retentionDays?: number;
+  localLlmUrl?: string;
+  autoPunctuation?: boolean;
+  formatNumbers?: boolean;
 }
 
 /**
- * Factory defaults for Yap system settings.
+ * Factory defaults for Yap system settings aligned with Rust StorageManager defaults.
  */
 export const DEFAULT_SETTINGS: YapSettings = {
   hotkey: 'Caps Lock (Hold to Dictate)',
   dictationMode: 'AUTO_POLISH',
-  audioDevice: 'Default Mic (Realtek High Definition)',
-  aiModel: 'Yap-Base.en (AVX2 / Vulkan)',
+  audioDevice: 'Default Mic (System Default)',
+  aiModel: 'base.en',
   autoPaste: true,
   soundEffects: true,
   widgetAlwaysOnTop: true,
   silenceThreshold: 0.03,
   launchOnStartup: false,
   zeroRetention: false,
-  retentionDays: 0,
+  retentionDays: 30,
+  localLlmUrl: '',
+  autoPunctuation: true,
+  formatNumbers: true,
 };

@@ -155,7 +155,7 @@ if %errorlevel% neq 0 (
     exit /b %errorlevel%
 )
 echo --- 3/3 Running voice pipeline integration test ---
-call npx --prefix ui tsx src/state/test_voice_pipeline.ts
+call npm --prefix ui test
 if %errorlevel% neq 0 (
     echo [ERROR] Voice pipeline integration test failed!
     pause

@@ -234,4 +234,23 @@ The Tier 1 normalizer must be accompanied by comprehensive unit test suites cove
 - Case boundary preservation across newlines.
 
 ### 6.3 Benchmarking & Profiling
-Every commit affecting the critical path must run the automated test and benchmark suite (`cargo test --workspace`) to verify that all 12 pipeline tests pass and the non-neural normalizer and pipeline latency budgets remain strictly under 25ms.
+Every commit affecting the critical path must run the automated test and benchmark suite (`cargo test --workspace`) to verify that all unit and benchmark tests pass and the non-neural normalizer and pipeline latency budgets remain strictly under 25ms.
+
+---
+
+## 7. Local-First Privacy, Storage & Toolchain Rules
+
+### 7.1 Zero-Cloud & Strictly-Loopback Network Policy
+- No cloud telemetry, analytics, or remote LLM/STT endpoints may be added to Yap.
+- Optional local SLM endpoints configured via `Settings.local_llm_url` / `LocalSlmConfig` MUST pass `resolve_loopback_addr()` validation rejecting any non-loopback host/IP before opening a TCP socket, and must degrade immediately to `LocalCommandEngine` deterministic rules on timeout or error.
+
+### 7.2 Sensitive Field & Process Guardrails
+- `ActiveWindowDetector::capture_current()` + `SENSITIVE_PROCESS_DENYLIST` and UIA `UIA_IsPasswordPropertyId` / `CurrentIsPassword()` checks MUST abort dictation and skip history storage whenever focus targets a password field or credential manager.
+- UIA controls explicitly marked disabled or read-only (`is_editable == false`) skip blind `SendInput` paste dispatch while reporting status cleanly.
+
+### 7.3 SQLite WAL ACID Storage & Incremental Vacuum
+- Persistent state (`history`, `dictionary`, `settings`, `notes`) lives in `%LOCALAPPDATA%\Yap\yap.sqlite` with `PRAGMA journal_mode = WAL`, `PRAGMA synchronous = NORMAL`, and `PRAGMA auto_vacuum = INCREMENTAL`.
+- History pruning (`retention_days`, `MAX_UNSTARRED_HISTORY_ITEMS`) and `clear_history()` MUST execute `PRAGMA incremental_vacuum` to reclaim freed pages without whole-file rewrites, while honoring `Settings.zero_retention`.
+
+### 7.4 Windows `whisper-rs-sys` Bindgen Build Environment
+- Building `crates/yap-core` / `src-tauri` on Windows requires `LIBCLANG_PATH`, `CMAKE_GENERATOR="Visual Studio 17 2022"`, and `BINDGEN_EXTRA_CLANG_ARGS` formatted with **forward slashes (`/`) and DOS 8.3 short paths** so bindgen's POSIX option parser resolves MSVC and Windows SDK headers reliably. Both `run.ps1` and `test.bat` auto-populate these variables when unset.

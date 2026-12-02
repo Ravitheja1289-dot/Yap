@@ -240,7 +240,7 @@
       "id": "SNIP-001",
       "category": "snippets",
       "raw_input": "here is the meeting link colon insert zoom link",
-      "expected_output": "Here is the meeting link: https://zoom.us/j/9876543210",
+      "expected_output": "Here is the meeting link: https://example.com/meet",
       "target_tier": "tier1_deterministic",
       "context_profile": "GENERAL",
       "max_latency_ms": 10.0
@@ -311,8 +311,8 @@
     {
       "id": "APP-DOCS-001",
       "category": "app_context_email_docs",
-      "raw_input": "hi team comma please find the action items below colon first review specifications second submit pr third deploy staging period best regards comma ravi",
-      "expected_output": "Hi Team,\n\nPlease find the action items below:\n- Review specifications\n- Submit PR\n- Deploy staging\n\nBest regards,\nRavi",
+      "raw_input": "hi team comma please find the action items below colon first review specifications second submit pr third deploy staging period best regards comma alex",
+      "expected_output": "Hi Team,\n\nPlease find the action items below:\n- Review specifications\n- Submit PR\n- Deploy staging\n\nBest regards,\nAlex",
       "target_tier": "tier2_slm",
       "context_profile": "DOCUMENTS_EMAIL",
       "max_latency_ms": 400.0

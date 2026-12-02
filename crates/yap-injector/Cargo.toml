@@ -10,3 +10,7 @@ windows.workspace = true
 yap-context = { path = "../yap-context" }
 thiserror.workspace = true
 tracing.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
