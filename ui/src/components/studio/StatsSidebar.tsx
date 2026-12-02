@@ -111,7 +111,7 @@ export const StatsSidebar: React.FC<StatsSidebarProps> = ({
     : 0;
 
   return (
-    <aside className="w-full lg:w-80 flex flex-col gap-4 select-none" aria-label="Vocal telemetry">
+    <aside className="w-full lg:w-80 lg:shrink-0 flex flex-col gap-4 select-none" aria-label="Vocal telemetry">
       {/* Card 1: Vocal Telemetry */}
       <section className="bg-yap-card border border-yap-border rounded-2xl p-5 shadow-sm space-y-4 transition-colors">
         <div className="flex items-center justify-between">

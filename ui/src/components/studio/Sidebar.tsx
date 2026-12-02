@@ -88,18 +88,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside
-      className="w-[220px] h-full bg-yap-sidebar border-r border-yap-border flex flex-col justify-between select-none flex-shrink-0 z-40 transition-colors"
+      className="w-16 md:w-[220px] h-full bg-yap-sidebar border-r border-yap-border flex flex-col justify-between select-none flex-shrink-0 z-40 transition-all"
       aria-label="Workspace navigation"
     >
       {/* Top Brand Header & Primary Navigation */}
-      <div className="p-3.5 flex flex-col gap-5">
+      <div className="p-2 md:p-3.5 flex flex-col gap-5">
         {/* App Logo & Wordmark (Window Drag Region) */}
         <div
           data-tauri-drag-region
-          className="flex items-center gap-2.5 px-2 py-1 cursor-default select-none"
+          className="flex items-center justify-center md:justify-start gap-2.5 px-1 md:px-2 py-1 cursor-default select-none"
         >
           <YapSignatureMark />
-          <div className="flex flex-col min-w-0">
+          <div className="hidden md:flex flex-col min-w-0">
             <span className="text-[15px] font-semibold text-yap-text tracking-tight leading-none">
               Yap
             </span>
@@ -120,8 +120,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => onTabChange(item.id)}
+                title={item.label}
+                aria-label={item.label}
                 aria-current={isActive ? 'page' : undefined}
-                className={`relative w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium transition-colors text-left cursor-pointer ${focusRing} ${
+                className={`relative w-full flex items-center justify-center md:justify-start gap-3 px-2 md:px-3 py-2 rounded-xl text-xs font-medium transition-colors text-left cursor-pointer ${focusRing} ${
                   isActive
                     ? 'bg-yap-card-hover text-yap-text border border-yap-border shadow-sm'
                     : 'text-yap-text-muted hover:text-yap-text hover:bg-yap-card-hover border border-transparent'
@@ -139,7 +141,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     isActive ? 'text-yap-accent' : 'text-yap-text-dim'
                   }`}
                 />
-                <span className="flex-1 truncate">{item.label}</span>
+                <span className="hidden md:inline flex-1 truncate">{item.label}</span>
               </button>
             );
           })}
@@ -147,9 +149,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Bottom Local Workspace & Engine Controls */}
-      <div className="p-3 border-t border-yap-border space-y-2">
-        <div className="w-full p-2.5 rounded-xl bg-yap-card border border-yap-border space-y-2.5 transition-colors">
-          <div className="flex items-center justify-between gap-2">
+      <div className="p-2 md:p-3 border-t border-yap-border space-y-2">
+        <div className="w-full p-1.5 md:p-2.5 rounded-xl bg-yap-card border border-yap-border space-y-2 transition-colors">
+          <div className="hidden md:flex flex-col gap-1.5">
             <div className="flex items-center gap-2 min-w-0">
               <span
                 className="w-2 h-2 rounded-full bg-yap-accent shrink-0"
@@ -165,32 +167,36 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             </div>
             {activeModelId && (
-              <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-yap-input-bg border border-yap-input-border text-yap-text-muted shrink-0">
+              <span
+                title={activeModelId}
+                className="text-[10px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-yap-input-bg border border-yap-input-border text-yap-text-muted truncate"
+              >
                 {activeModelId}
               </span>
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-yap-border">
+          <div className="flex flex-col gap-1.5 md:pt-1 md:border-t md:border-yap-border">
             <button
               type="button"
               onClick={onOpenHub || onOpenSettings}
-              className={`flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg bg-yap-input-bg hover:bg-yap-card-hover border border-yap-input-border text-[11px] font-medium text-yap-text-muted hover:text-yap-text transition-colors cursor-pointer ${focusRing}`}
+              className={`w-full flex items-center justify-center md:justify-start gap-2 px-2 py-1.5 rounded-lg bg-yap-input-bg hover:bg-yap-card-hover border border-yap-input-border text-[11px] font-medium text-yap-text-muted hover:text-yap-text transition-colors cursor-pointer ${focusRing}`}
               title="Open Model Hub & Audio Endpoints"
+              aria-label="Models and Audio"
             >
               <Cpu className="w-3.5 h-3.5 stroke-[1.8] shrink-0 text-yap-accent" />
-              <span className="truncate">Models & Audio</span>
+              <span className="hidden md:inline truncate">Models &amp; Audio</span>
             </button>
 
             <button
               type="button"
               onClick={onOpenSettings}
-              className={`flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg bg-yap-input-bg hover:bg-yap-card-hover border border-yap-input-border text-[11px] font-medium text-yap-text-muted hover:text-yap-text transition-colors cursor-pointer ${focusRing}`}
+              className={`w-full flex items-center justify-center md:justify-start gap-2 px-2 py-1.5 rounded-lg bg-yap-input-bg hover:bg-yap-card-hover border border-yap-input-border text-[11px] font-medium text-yap-text-muted hover:text-yap-text transition-colors cursor-pointer ${focusRing}`}
               title="Settings & Preferences"
               aria-label="Settings"
             >
               <Settings className="w-3.5 h-3.5 stroke-[1.8] shrink-0" />
-              <span>Settings</span>
+              <span className="hidden md:inline truncate">Settings</span>
             </button>
           </div>
         </div>

@@ -190,21 +190,35 @@ export const App: React.FC = () => {
     );
   }
 
+  const completeOnboarding = () => {
+    try {
+      window.localStorage.setItem(ONBOARDING_COMPLETE_KEY, 'true');
+    } catch {
+      // Ignore storage access failures in restricted environments
+    }
+    setShowOnboarding(false);
+  };
+
   // Lazy Onboarding modal overlay
   if (showOnboarding) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-        <div className="relative w-full max-w-2xl max-h-[95vh] overflow-y-auto">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Yap Onboarding Setup"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4"
+      >
+        <div className="relative w-full max-w-xl max-h-[95vh] overflow-y-auto">
           <button
             type="button"
-            onClick={() => setShowOnboarding(false)}
+            onClick={completeOnboarding}
             className="absolute top-4 right-4 z-50 px-3 py-1 rounded-full bg-yap-card hover:bg-yap-card-hover border border-yap-border text-xs text-yap-text-muted hover:text-yap-text transition-colors cursor-pointer"
           >
             Close
           </button>
-          <StudioErrorBoundary fallbackTitle="Setup Wizard Error" onReset={() => setShowOnboarding(false)}>
+          <StudioErrorBoundary fallbackTitle="Setup Wizard Error" onReset={completeOnboarding}>
             <Suspense fallback={<StudioShellFallback label="Loading setup..." />}>
-              <OnboardingWizard onComplete={() => setShowOnboarding(false)} />
+              <OnboardingWizard onComplete={completeOnboarding} />
             </Suspense>
           </StudioErrorBoundary>
         </div>

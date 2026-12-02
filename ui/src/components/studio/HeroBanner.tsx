@@ -175,8 +175,9 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
         <div className="flex items-center flex-wrap gap-2 shrink-0">
           <button
             type="button"
+            disabled={isProcessing || isPasting}
             onClick={handleToggleDictation}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer active:scale-[0.98] ${focusRing} ${
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed ${focusRing} ${
               isListening
                 ? 'bg-rose-600 hover:bg-rose-500 text-white shadow-sm'
                 : 'bg-yap-badge-bg hover:opacity-90 text-yap-badge-text shadow-sm'
@@ -187,6 +188,10 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
                 <Square className="w-3.5 h-3.5 fill-current" />
                 <span>Stop dictation</span>
               </>
+            ) : isProcessing ? (
+              <span>Polishing...</span>
+            ) : isPasting ? (
+              <span>Inserting...</span>
             ) : (
               <>
                 <Mic className="w-3.5 h-3.5 stroke-[2]" />

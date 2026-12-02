@@ -402,7 +402,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }
             </div>
 
             {/* Model Selector Tabs */}
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
               {context.models.map((m) => (
                 <button
                   key={m.id}

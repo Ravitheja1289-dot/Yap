@@ -162,7 +162,7 @@ export const YapStudio: React.FC<YapStudioProps> = ({
         />
 
         {/* Scrollable Main Studio Body */}
-        <main className="flex-1 overflow-y-auto px-6 py-6 sm:px-8 sm:py-7 space-y-6">
+        <main className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-6 lg:px-8 lg:py-7 space-y-6">
           {/* App Update Banner */}
           {availableUpdate && (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-yap-card border border-yap-border shadow-sm">
@@ -290,8 +290,16 @@ export const YapStudio: React.FC<YapStudioProps> = ({
 
       {/* Yap Hub Modal */}
       {showHub && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-fade-in select-none">
-          <YapHubWindow onClose={() => setShowHub(false)} />
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Yap Model Hub"
+          onClick={() => setShowHub(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-fade-in select-none"
+        >
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-4xl max-h-[92vh] overflow-y-auto">
+            <YapHubWindow onClose={() => setShowHub(false)} />
+          </div>
         </div>
       )}
     </div>

@@ -45,3 +45,14 @@ test('Removed legacy tab identifiers do not appear in active Hub or Studio views
   assert.doesNotMatch(subViews, /activeTab\s*===\s*['"]notetaker['"]/);
   assert.doesNotMatch(subViews, /activeTab\s*===\s*['"]scratchpad['"]/);
 });
+
+test('Main window opens in fullscreen on startup and onboarding completion is persisted', () => {
+  const tauriConf = JSON.parse(readText('src-tauri/tauri.conf.json'));
+  const mainWin = tauriConf.app.windows.find((w) => w.label === 'main');
+  assert.ok(mainWin, 'main window must be defined in tauri.conf.json');
+  assert.equal(mainWin.visible, true, 'main window must be visible on startup');
+  assert.equal(mainWin.fullscreen, true, 'main window must launch in fullscreen mode');
+
+  const appTsx = readText('ui/src/App.tsx');
+  assert.match(appTsx, /setItem\(ONBOARDING_COMPLETE_KEY,\s*['"]true['"]\)/);
+});

@@ -180,18 +180,16 @@ pub fn run() {
             }
             commands::window::apply_always_on_top(&app.handle().clone(), initial_settings.widget_always_on_top);
 
-            // 3. Open Studio on first run so new users see onboarding; otherwise keep hidden in tray
+            // 3. Always open Studio in fullscreen mode on launch (and focus it)
             if let Some(main_win) = app.get_webview_window("main") {
                 if let Some(icon) = app.default_window_icon() {
                     let _ = main_win.set_icon(icon.clone());
                 }
-                if is_first_run {
-                    let _ = main_win.show();
-                    let _ = main_win.set_focus();
-                } else {
-                    let _ = main_win.hide();
-                }
+                let _ = main_win.set_fullscreen(true);
+                let _ = main_win.show();
+                let _ = main_win.set_focus();
             }
+            let _ = is_first_run;
 
             // 4. Connect and auto-initialize the STT model & acoustic fallback
             model_manager_setup.auto_initialize(app.handle().clone());

@@ -335,6 +335,7 @@ pub fn toggle_fullscreen(window: tauri::WebviewWindow) -> Result<bool, String> {
 #[tauri::command]
 pub fn open_main_window(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.set_fullscreen(true);
         let _ = main_win.show();
         let _ = main_win.unminimize();
         let _ = main_win.set_focus();

@@ -22,9 +22,9 @@
         "decorations": false,
         "transparent": false,
         "shadow": true,
-        "visible": false,
+        "visible": true,
         "center": true,
-        "fullscreen": false
+        "fullscreen": true
       },
       {
         "title": "Yap HUD",

@@ -220,16 +220,16 @@ export const TopWindowBar: React.FC<TopWindowBarProps> = ({
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yap-accent';
 
   return (
-    <header className="w-full h-10 bg-yap-sidebar border-b border-yap-border flex items-center justify-between px-4 select-none z-50 flex-shrink-0 transition-colors">
+    <header className="w-full h-10 bg-yap-sidebar border-b border-yap-border flex items-center justify-between px-2 sm:px-4 select-none z-50 flex-shrink-0 transition-colors">
       {/* Left Drag Area: Engine Readiness, Active Mode, and Trigger Keycap */}
       <div
         data-tauri-drag-region
         onDoubleClick={handleMaximize}
-        className="flex items-center gap-2.5 flex-1 h-full cursor-default select-none min-w-0"
+        className="flex items-center gap-2 sm:gap-2.5 flex-1 h-full cursor-default select-none min-w-0"
       >
         <div
           data-tauri-drag-region
-          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-yap-card border border-yap-border text-[11px] font-medium"
+          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-yap-card border border-yap-border text-[11px] font-medium whitespace-nowrap shrink-0"
         >
           <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${readiness.dotClass}`} />
           <span className={readiness.textClass}>{readiness.label}</span>
