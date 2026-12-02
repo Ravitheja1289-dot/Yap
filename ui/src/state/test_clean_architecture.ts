@@ -148,6 +148,9 @@ class MockTauriIpc implements ITauriIpc {
   async cancelModelDownload(): Promise<void> {}
   async deleteModel(): Promise<void> {}
   async setActiveModel(): Promise<void> {}
+  async getAppVersion(): Promise<string> { return '0.1.0'; }
+  async checkForUpdate(): Promise<null> { return null; }
+  async installUpdate(): Promise<void> {}
 
   async getEngineStatus(): Promise<EngineStatus | null> {
     return {

@@ -32,6 +32,14 @@ export interface CommandTransformResult {
 }
 
 /**
+ * Metadata about an available OTA application update from GitHub Releases.
+ */
+export interface AppUpdateInfo {
+  version: string;
+  body?: string | null;
+}
+
+/**
  * Interface representing system-level IPC operations for Yap ambient dictation.
  */
 export interface ITauriIpc {
@@ -211,6 +219,21 @@ export interface ITauriIpc {
    * Applies local Command Mode AI transform to selected text or instruction.
    */
   runCommandTransform(text: string, instruction: string): Promise<CommandTransformResult>;
+
+  /**
+   * Returns the running application SemVer string (e.g. "0.1.0").
+   */
+  getAppVersion(): Promise<string>;
+
+  /**
+   * Queries GitHub Releases (`latest.json`) for a newer application version.
+   */
+  checkForUpdate(): Promise<AppUpdateInfo | null>;
+
+  /**
+   * Downloads, installs, and restarts into the latest available release.
+   */
+  installUpdate(): Promise<void>;
 
   /**
    * Subscribes to an IPC event channel.

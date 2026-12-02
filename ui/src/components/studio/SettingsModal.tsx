@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   ArrowUpRight,
   HardDrive,
+  RefreshCw,
 } from 'lucide-react';
 import {
   HudStateMachine,
@@ -22,6 +23,8 @@ import {
   HudContext,
   ModelInfo,
 } from '../../state/hudStateMachine';
+import { AppUpdateInfo } from '../../core/ports/ITauriIpc';
+import { defaultTauriIpc } from '../../infrastructure/tauri/TauriIpcClient';
 
 /**
  * Props for the {@link SettingsModal} component.
@@ -97,10 +100,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [context, setContext] = useState<HudContext>(() => stateMachine.getContext());
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [detectedAudioDevices, setDetectedAudioDevices] = useState<string[]>([...DEFAULT_AUDIO_DEVICES]);
+  const [appVersion, setAppVersion] = useState<string>('0.1.0');
+  const [updateStatus, setUpdateStatus] = useState<'idle' | 'checking' | 'up_to_date' | 'available' | 'installing' | 'error'>('idle');
+  const [availableUpdate, setAvailableUpdate] = useState<AppUpdateInfo | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
 
   useEffect(() => {
     return stateMachine.subscribe(setContext);
   }, [stateMachine]);
+
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | undefined;
+
+    defaultTauriIpc.getAppVersion().then((v) => {
+      if (active) setAppVersion(v);
+    }).catch(() => {});
+
+    defaultTauriIpc.listen<AppUpdateInfo>('update-available', (info) => {
+      if (!active || !info?.version) return;
+      setAvailableUpdate(info);
+      setUpdateStatus('available');
+      setUpdateError(null);
+    }).then((fn) => {
+      if (active) unlisten = fn;
+      else fn();
+    }).catch(() => {});
+
+    return () => {
+      active = false;
+      if (unlisten) unlisten();
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -156,6 +187,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleUpdateSetting = (partial: Partial<YapSettings>) => {
     stateMachine.transition({ type: 'UPDATE_SETTINGS', settings: partial });
+  };
+
+  const handleCheckForUpdates = async () => {
+    setUpdateStatus('checking');
+    setUpdateError(null);
+    try {
+      const info = await defaultTauriIpc.checkForUpdate();
+      if (info && info.version) {
+        setAvailableUpdate(info);
+        setUpdateStatus('available');
+      } else {
+        setAvailableUpdate(null);
+        setUpdateStatus('up_to_date');
+      }
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : String(err));
+      setUpdateStatus('error');
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    setUpdateStatus('installing');
+    setUpdateError(null);
+    try {
+      await defaultTauriIpc.installUpdate();
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : String(err));
+      setUpdateStatus('error');
+    }
   };
 
   return (
@@ -625,6 +685,86 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </kbd>
               <span>fullscreen</span>
             </span>
+          </div>
+        </section>
+
+        {/* Section 4: Software Updates */}
+        <section className="rounded-xl bg-yap-input-bg border border-yap-input-border p-4 space-y-3">
+          <div className="flex items-center justify-between gap-3 pb-2 border-b border-yap-border">
+            <div className="flex items-center gap-2">
+              <RefreshCw className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+              <h3 className="text-xs font-semibold text-yap-text">Software Updates</h3>
+            </div>
+            <span className="px-2 py-0.5 rounded-md bg-yap-card border border-yap-border text-[11px] font-mono tabular-nums text-yap-text-muted">
+              v{appVersion}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              {updateStatus === 'idle' && (
+                <p className="text-xs text-yap-text-muted">
+                  Check GitHub Releases for the latest signed OTA update.
+                </p>
+              )}
+              {updateStatus === 'checking' && (
+                <p className="text-xs text-teal-700 dark:text-teal-400 flex items-center gap-1.5">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <span>Checking for updates...</span>
+                </p>
+              )}
+              {updateStatus === 'up_to_date' && (
+                <p className="text-xs text-teal-700 dark:text-teal-400 flex items-center gap-1.5 font-medium">
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                  <span>You&apos;re on the latest version (v{appVersion}).</span>
+                </p>
+              )}
+              {updateStatus === 'available' && availableUpdate && (
+                <div className="space-y-1">
+                  <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
+                    Update available: v{availableUpdate.version}
+                  </p>
+                  {availableUpdate.body && (
+                    <p className="text-[11px] text-yap-text-muted line-clamp-2">
+                      {availableUpdate.body}
+                    </p>
+                  )}
+                </div>
+              )}
+              {updateStatus === 'installing' && (
+                <p className="text-xs text-teal-700 dark:text-teal-400 flex items-center gap-1.5 font-medium">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <span>Downloading &amp; installing update... Yap will restart automatically.</span>
+                </p>
+              )}
+              {updateStatus === 'error' && (
+                <p className="text-xs text-red-600 dark:text-red-400">
+                  {updateError ?? 'Unable to check for updates.'}
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {updateStatus === 'available' && (
+                <button
+                  type="button"
+                  onClick={() => void handleInstallUpdate()}
+                  className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white dark:bg-teal-400 dark:hover:bg-teal-300 dark:text-zinc-950 text-[11px] font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                >
+                  <Download className="w-3 h-3 stroke-[2.5]" />
+                  <span>Update &amp; Restart</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void handleCheckForUpdates()}
+                disabled={updateStatus === 'checking' || updateStatus === 'installing'}
+                className="px-3 py-1.5 rounded-lg bg-yap-card hover:bg-yap-card-hover text-yap-text text-[11px] font-medium border border-yap-border disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer inline-flex items-center gap-1.5"
+              >
+                <RefreshCw className={`w-3 h-3 ${updateStatus === 'checking' ? 'animate-spin' : ''}`} />
+                <span>Check for Updates</span>
+              </button>
+            </div>
           </div>
         </section>
 

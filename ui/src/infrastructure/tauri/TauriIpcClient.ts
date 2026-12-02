@@ -9,6 +9,7 @@
  */
 
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { getVersion } from '@tauri-apps/api/app';
 import { listen as tauriListen, emit as tauriEmit } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { EngineStatus } from '../../core/entities/dictation';
@@ -21,7 +22,7 @@ import {
   NoteItem,
   DEFAULT_SETTINGS,
 } from '../../core/entities/transcription';
-import { CommandTransformResult, ITauriIpc, IpcUnlistenFn } from '../../core/ports/ITauriIpc';
+import { AppUpdateInfo, CommandTransformResult, ITauriIpc, IpcUnlistenFn } from '../../core/ports/ITauriIpc';
 
 export class TauriIpcClient implements ITauriIpc {
   private localListeners: Map<string, Set<(payload: unknown) => void>> = new Map();
@@ -950,6 +951,40 @@ export class TauriIpcClient implements ITauriIpc {
       console.warn('[TauriIpcClient] run_command_transform invoke failed:', err);
       throw err;
     }
+  }
+
+  /**
+   * Returns the running application version from Tauri, or '0.1.0' in browser preview.
+   */
+  public async getAppVersion(): Promise<string> {
+    if (this.isAvailable()) {
+      try {
+        return await getVersion();
+      } catch (err) {
+        console.warn('[TauriIpcClient] getVersion failed:', err);
+      }
+    }
+    return '0.1.0';
+  }
+
+  /**
+   * Checks GitHub Releases via `tauri-plugin-updater` for a newer release.
+   */
+  public async checkForUpdate(): Promise<AppUpdateInfo | null> {
+    if (!this.isAvailable()) {
+      throw new Error('Updates can only be checked inside the Yap desktop app.');
+    }
+    return await invoke<AppUpdateInfo | null>('check_for_update');
+  }
+
+  /**
+   * Downloads, installs, and restarts into the latest available release.
+   */
+  public async installUpdate(): Promise<void> {
+    if (!this.isAvailable()) {
+      throw new Error('Updates can only be installed inside the Yap desktop app.');
+    }
+    await invoke('install_update');
   }
 
   /**

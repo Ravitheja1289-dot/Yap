@@ -110,6 +110,9 @@ class TestTauriIpc implements ITauriIpc {
   async setActiveModel(modelId: string): Promise<void> {
     this.activeModelId = modelId;
   }
+  async getAppVersion(): Promise<string> { return '0.1.0'; }
+  async checkForUpdate(): Promise<null> { return null; }
+  async installUpdate(): Promise<void> {}
 
   async getEngineStatus(): Promise<EngineStatus | null> {
     return {
